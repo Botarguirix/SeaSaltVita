@@ -30,7 +30,11 @@ VS_FN(motion_add) {
 VS_FN(object_exists) { int o = a[0].ival(); return Value(o >= 0 && o < (int)g.d.objects.size() ? 1.0 : 0.0); }
 VS_FN(instance_find) {
     if (int t = a[0].ival(), k = a[1].ival(); t >= 0 && t < (int)g.isA.size()) {   // sin copiar la lista
-        if (k >= 0) for (Instance* p : g.instancesOf(t)) if (p->alive && k-- == 0) return Value((double)p->id);
+        // los bucles piden 0, 1, 2...: se sigue desde la anterior si la lista es la misma y no ha muerto nadie
+        extern uint64_t gMuertes; extern long gByObjRebuilds; const auto& li = g.instancesOf(t); static int ut = -1, uk = 0; static size_t up = 0, un = 0; static const void* ud = nullptr; static uint64_t um = 0; static long ur = 0;
+        if (k < 0) return Value(NOONE);
+        size_t q = 0; int v = 0; if (ut == t && k > uk && ud == li.data() && un == li.size() && um == gMuertes && ur == gByObjRebuilds) { q = up + 1; v = uk + 1; }
+        for (; q < li.size(); q++) if (li[q]->alive && v++ == k) { ut = t; uk = k; up = q; ud = li.data(); un = li.size(); um = gMuertes; ur = gByObjRebuilds; return Value((double)li[q]->id); }
         return Value(NOONE);
     }
     std::vector<Instance*> v; g.collectTargets(a[0].num(), c, v); int k = a[1].ival(); return Value(k >= 0 && k < (int)v.size() ? (double)v[k]->id : NOONE); }

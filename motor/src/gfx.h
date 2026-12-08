@@ -34,6 +34,7 @@ void quadReplay(const std::vector<QuadRec>& r);
 struct Vert { float x, y, u, v; uint32_t c; };   // c: 0xAABBGGRR
 Vert* quadsAbrir(int tex, int n, float& iw, float& ih);
 void quadsCerrar(int sobran);
+bool simple();   // sin HUD, sin grabar ni descartar: se puede escribir directo con quadsAbrir
 bool quadsRecord(int tex, const float* xy, int n, const float uvPix[8], uint32_t c, float alpha);
 void tris(int tex, int n, const float* xy, const float* uvPix, const uint32_t* bgr, const float* alpha);
 void line(float x1, float y1, float x2, float y2, uint32_t c1, uint32_t c2, float alpha, float width);

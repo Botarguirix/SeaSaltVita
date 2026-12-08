@@ -339,13 +339,15 @@ void mix(int16_t* out, int frames) {
             acc[i * 2] += l * v.gain; acc[i * 2 + 1] += r * v.gain;
         }
     }
-    {
+    static std::vector<std::unique_ptr<Voice>> fin;   // voces terminadas: se sacan con el candado y el ogg se cierra sin el (cerrar el archivo
+    {                                                   // en la tarjeta bloqueaba audio_is_playing en el hilo principal: tirones de 40-60 ms)
         vs::SysLock lk(gMx);
-        // limpiar voces terminadas
         for (auto it = gVoices.begin(); it != gVoices.end();) {
-            if ((*it)->done && !(*it)->opening) { if ((*it)->ogg) ov_clear(&(*it)->vf); it = gVoices.erase(it); } else ++it;
+            if ((*it)->done && !(*it)->opening) { fin.push_back(std::move(*it)); it = gVoices.erase(it); } else ++it;
         }
     }
+    for (auto& v : fin) if (v->ogg) ov_clear(&v->vf);
+    fin.clear();
     for (int i = 0; i < frames * 2; i++) {
         float s = acc[i] * gMaster;
         s = std::max(-1.f, std::min(1.f, s));

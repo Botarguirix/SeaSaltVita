@@ -3,6 +3,8 @@
 #include "yyc.h"
 #include "gfx.h"
 #include "debugtour.h"
+#include <unordered_set>
+#include <climits>
 #include <unordered_map>
 #include <chrono>
 #include <algorithm>
@@ -85,6 +87,14 @@ static bool adornoFuera(Game& g, const Instance* i) {
         auto sp = [&](const char* n) { auto it = g.d.spriteByName.find(n); return it == g.d.spriteByName.end() ? -1 : it->second; };
         s1 = sp("spr_destructable_seaweed"); s2 = sp("spr_seaweed_leaf"); roca = ob("obj_destructable_rock"); alga = s1 >= 0 && s2 >= 0 ? ob("obj_destructable_seaweed") : -1;
     }
+    // Sea Salt: su Draw solo pinta alrededor de ellos (hasta 64 pixeles de mas) y deja la mezcla normal
+    static std::vector<char> sal; if (sal.size() != g.d.objects.size()) { sal.assign(g.d.objects.size(), 0); for (const char* n : {"obj_fire", "obj_fire_harmless", "obj_fire_permanent", "obj_minion_ghost_decay", "obj_farm_grass_breakable", "obj_minion_spawn_glow", "obj_barricade"}) { auto it = g.d.objByName.find(n); if (it != g.d.objByName.end()) sal[it->second] = 1; } }
+    if (!sin && i->obj >= 0 && sal[i->obj]) {
+        double c[4]; if (gfx::hudGet().on || !gfx::cameraRect(c)) return false;
+        const double R = (i->sprite >= 0 ? spriteRadio(g, i->sprite) : 0) * std::max(1.0, std::max(std::fabs((double)i->xscale), std::fabs((double)i->yscale))) + 64;
+        if (!(i->x + R < c[0] || i->x - R > c[2] || i->y + R < c[1] || i->y - R > c[3])) return false;
+        g.blendMode = 0; gfx::setBlend(0); return true;
+    }
     if (sin || (i->obj != alga && i->obj != roca) || i->obj < 0) return false;
     double c[4]; if (gfx::hudGet().on || !gfx::cameraRect(c)) return false;
     double R = i->sprite >= 0 ? spriteRadio(g, i->sprite) : 0;
@@ -148,7 +158,23 @@ void Game::drawSpriteFrameScales(int spr, double sub, double x, double y, const 
     for (int k = 0; k < n; k++) frameQuadCS(f, s.ox, s.oy, x, y, xys[2 * k], xys[2 * k + 1], ca, sa, c, alpha);
 }
 
+// Sprite sin giro directo al lote: los mismos vertices que drawSpriteFrame + quad, sin pasar por cinco funciones (cientos por frame)
+static bool spriteDirecto(Game& g, const Instance* i) {
+    if (i->angle != 0 || i->sprite >= (int)g.sprites.size() || i->sprite == gBarraSpr || !gfx::simple()) return false;
+    const RSprite& s = g.sprites[i->sprite]; const int n = (int)s.frames.size(); if (!n) return true;
+    if (gfx::sinEfecto(i->alpha)) return true;
+    int fi = (int)i->image_index; if (fi > i->image_index) fi--; if (fi >= n || fi < 0) { fi %= n; if (fi < 0) fi += n; }
+    const SFrame& f = s.frames[fi]; if (f.tex < 0 || f.sw <= 0 || f.sh <= 0) return false;
+    const double lx = f.tx - s.ox, ly = f.ty - s.oy; const float X0 = (float)(i->x + lx * i->xscale), X1 = (float)(i->x + (lx + f.sw) * i->xscale), Y0 = (float)(i->y + ly * i->yscale), Y1 = (float)(i->y + (ly + f.sh) * i->yscale);
+    double c[4]; if (gfx::cameraRect(c) && (std::max(X0, X1) < c[0] - 2 || std::min(X0, X1) > c[2] + 2 || std::max(Y0, Y1) < c[1] - 2 || std::min(Y0, Y1) > c[3] + 2)) return true;
+    float iw, ih; gfx::Vert* o = gfx::quadsAbrir(f.tex, 1, iw, ih); if (!o) return true;   // pagina sin cargar: como quad()
+    const float a = std::max(0.f, std::min(1.f, i->alpha)), u0 = (float)f.sx * iw, u1 = (float)(f.sx + f.sw) * iw, v0 = (float)f.sy * ih, v1 = (float)(f.sy + f.sh) * ih;
+    const uint32_t k = (i->blend & 0xFFFFFF) | (uint32_t)(uint8_t)(long)((double)(a * 255) + 0.5) << 24;
+    o[0] = o[3] = {X0, Y0, u0, v0, k}; o[1] = {X1, Y0, u1, v0, k}; o[2] = o[4] = {X1, Y1, u1, v1, k}; o[5] = {X0, Y1, u0, v1, k};
+    return true;
+}
 void Game::drawInstanceDefault(Instance* i) {
+    if (i->sprite >= 0 && spriteDirecto(*this, i)) return;
     if (i->sprite >= 0) drawSpriteFrame(i->sprite, i->image_index, i->x, i->y, i->xscale, i->yscale, i->angle, i->blend, i->alpha);
 }
 
@@ -389,6 +415,29 @@ void Game::drawText(double x, double y, const std::string& s0, double xs, double
     if (gfx::sinEfecto((float)alpha)) return;
     double cam[4]; const bool conCam = ang == 0 && xs > 0 && ys > 0 && !gfx::hudGet().on && gfx::cameraRect(cam); const double marg = 8 + gFonts[fontCur].lineH * 2;
     if (conCam && ((drawHalign == 0 && x > cam[2] + marg * xs) || (drawValign == 0 && y > cam[3] + marg * ys))) return;
+    // Textos repetidos (bordes: el mismo texto 4-9 veces por frame): se guardan sus letras la primera vez y luego solo se mueven de sitio.
+    // Solo en posiciones enteras, sin giro, con un color y sin opciones del runner: los mismos vertices
+    struct Guar { std::vector<gfx::QuadRec> q; int uso = 0; float x = 0, y = 0; }; static std::unordered_map<std::string, Guar> guar; std::string clave; Guar* nueva = nullptr;
+    if (ang == 0 && c1 == c2 && c2 == c3 && c3 == c4 && alpha == 1 && gMods.tsize >= 100 && !altOn() && gfx::simple() && x == std::floor(x) && y == std::floor(y) && std::fabs(x) < 8192 && std::fabs(y) < 8192) {
+        char b[160]; std::snprintf(b, sizeof b, "%d %x %g %g %g %g %d %d|", fontCur, (unsigned)c1, xs, ys, sep, w, drawHalign, drawValign); clave = b; clave += s0;
+        auto it = guar.find(clave);
+        if (it != guar.end()) {
+            Guar& G = it->second; G.uso = frame; const float dx = (float)x - G.x, dy = (float)y - G.y;
+            for (size_t k = 0; k < G.q.size();) {
+                size_t e = k; while (e < G.q.size() && G.q[e].tex == G.q[k].tex) e++;
+                float iw, ih; if (gfx::Vert* o = gfx::quadsAbrir(G.q[k].tex, (int)(e - k), iw, ih)) for (size_t n = k; n < e; n++, o += 6) {
+                    gfx::Vert v[4]; std::memcpy(v, G.q[n].v, sizeof v); for (auto& p : v) { p.x += dx; p.y += dy; }
+                    o[0] = o[3] = v[0]; o[1] = v[1]; o[2] = o[4] = v[2]; o[5] = v[3];
+                }
+                k = e;
+            }
+            return;
+        }
+        if (guar.size() > 300) { for (auto q = guar.begin(); q != guar.end();) if (frame - q->second.uso > 120 || q->second.uso > frame) q = guar.erase(q); else ++q; if (guar.size() > 300) guar.clear(); }
+        nueva = &guar[clave]; nueva->uso = frame; nueva->x = (float)x; nueva->y = (float)y;
+    }
+    struct Graba { Guar* g; std::vector<gfx::QuadRec> r; std::unordered_map<std::string, Guar>& m; const std::string& k; Graba(Guar* g, std::unordered_map<std::string, Guar>& m, const std::string& k) : g(g), m(m), k(k) { if (g) gfx::quadRecord(&r); }
+        ~Graba() { if (!g) return; gfx::quadRecord(nullptr); bool ok = !r.empty(); for (auto& q : r) if (q.tex < 0 || gfx::pageState(q.tex) != 1) ok = false; if (ok) m[k].q = std::move(r); else m.erase(k); } } graba(nueva, guar, clave);
     // 9.9: tamano del texto (MODS). Letras mas pequenas con el mismo ancho de caja: menos lineas y cabe en el cuadro
     // (el ancho de ajuste w va en unidades sin escalar: se divide para que en pantalla siga midiendo lo mismo)
     if (gMods.tsize < 100) { double k = gMods.tsize / 100.0; xs *= k; ys *= k; if (w > 0) w /= k; }
@@ -801,7 +850,7 @@ int momoSurfHandle(int id); int momoSurfNew(int w, int h);   // fn_momo.cpp
 // Perfilador de dibujo por partes (save/profdibujo en la Vita, VS_PROFDIBUJO en PC): informe cada 300 frames dibujados
 extern uint64_t gTileEpoch;   // fn_core.cpp: cambia con cada tile nuevo, movido, oculto...
 struct TileBlo { int tex = -1; float l = 0, t = 0, r = 0, b = 0, iw = 0, ih = 0; std::vector<gfx::Vert> v; std::vector<float> uv; };
-static std::vector<std::vector<TileBlo>> gTileBlo;   // por grupo de tileGroups
+static bool gTileCorte = false; static std::vector<std::vector<TileBlo>> gTileBlo;   // por grupo de tileGroups
 static void tileBloque(Game& g, std::vector<TileBlo>& bl, const Tile& t) {   // los mismos vertices que drawFramePart + gfx::quad
     if (t.bg < 0 || t.bg >= (int)g.backgrounds.size()) return;
     const SFrame& f = g.backgrounds[t.bg].f; double fx0 = f.tx, fy0 = f.ty;
@@ -810,8 +859,8 @@ static void tileBloque(Game& g, std::vector<TileBlo>& bl, const Tile& t) {   // 
     const float u0 = (float)(f.sx + (ix0 - fx0)), v0 = (float)(f.sy + (iy0 - fy0)), u1 = (float)(f.sx + (ix1 - fx0)), v1 = (float)(f.sy + (iy1 - fy0));
     const float X0 = (float)(t.x + (ix0 - t.sx) * t.xscale), Y0 = (float)(t.y + (iy0 - t.sy) * t.yscale), X1 = (float)(t.x + (ix1 - t.sx) * t.xscale), Y1 = (float)(t.y + (iy1 - t.sy) * t.yscale);
     const float l = std::min(X0, X1), r = std::max(X0, X1), tp = std::min(Y0, Y1), b = std::max(Y0, Y1);
-    if (bl.empty() || bl.back().tex != f.tex || bl.back().v.size() >= 32 * 6) { bl.emplace_back(); bl.back().tex = f.tex; bl.back().l = l; bl.back().r = r; bl.back().t = tp; bl.back().b = b; }
-    TileBlo& B = bl.back(); B.l = std::min(B.l, l); B.r = std::max(B.r, r); B.t = std::min(B.t, tp); B.b = std::max(B.b, b);
+    if (gTileCorte || bl.empty() || bl.back().tex != f.tex || bl.back().v.size() >= 64 * 6) { bl.emplace_back(); bl.back().tex = f.tex; bl.back().l = l; bl.back().r = r; bl.back().t = tp; bl.back().b = b; }
+    gTileCorte = false; TileBlo& B = bl.back(); B.l = std::min(B.l, l); B.r = std::max(B.r, r); B.t = std::min(B.t, tp); B.b = std::max(B.b, b);
     const float a = std::max(0.f, std::min(1.f, (float)t.alpha)); const uint32_t c = (t.blend & 0xFFFFFF) | (uint32_t)(uint8_t)(long)((double)(a * 255) + 0.5) << 24;
     const float x[4] = {X0, X1, X1, X0}, y[4] = {Y0, Y0, Y1, Y1}, u[4] = {u0, u1, u1, u0}, v[4] = {v0, v0, v1, v1};
     for (int k : {0, 1, 2, 0, 2, 3}) { B.v.push_back({x[k], y[k], 0, 0, c}); B.uv.push_back(u[k]); B.uv.push_back(v[k]); }
@@ -879,7 +928,15 @@ void Game::draw() {
             for (size_t k = 0; k < tiles.size(); k++) if (tiles[k].visible) byDepth[tiles[k].depth].push_back((int)k);
             tileGroups.assign(byDepth.begin(), byDepth.end());
             gTileBlo.assign(tileGroups.size(), {});
-            for (size_t q = 0; q < tileGroups.size(); q++) for (int k : tileGroups[q].second) tileBloque(*this, gTileBlo[q], tiles[k]);
+            // rejilla de Studio 2: los tiles de un grupo no se pisan si ninguno repite casilla; entonces se ordenan por cuadros de 128 pixeles
+            for (size_t q = 0; q < tileGroups.size(); q++) {
+                std::vector<int> o = tileGroups[q].second; std::unordered_set<int64_t> ya; bool pisa = false; const int w = o.empty() ? 16 : std::max(1, tiles[o[0]].w), h = o.empty() ? 16 : std::max(1, tiles[o[0]].h);
+                for (int k : o) { const Tile& t = tiles[k]; const double X = t.xscale < 0 ? t.x - t.w : t.x, Y = t.yscale < 0 ? t.y - t.h : t.y;
+                    if (t.w != w || t.h != h || std::fabs(t.xscale) != 1 || std::fabs(t.yscale) != 1 || std::fmod(X, w) != 0 || std::fmod(Y, h) != 0 || !ya.insert((int64_t)X << 32 ^ (uint32_t)(int)Y).second) { pisa = true; break; } }
+                auto cua = [&](int k) { const Tile& t = tiles[k]; const int X = t.xscale < 0 ? t.x - t.w : t.x, Y = t.yscale < 0 ? t.y - t.h : t.y; return std::make_pair(Y >> 7, X >> 7); };
+                if (!pisa) std::stable_sort(o.begin(), o.end(), [&](int a, int b) { return cua(a) < cua(b); });
+                std::pair<int, int> u{INT_MIN, 0}; for (int k : o) { if (!pisa && cua(k) != u) { u = cua(k); gTileCorte = true; } tileBloque(*this, gTileBlo[q], tiles[k]); }
+            }
         }
     }
     for (size_t q = 0; q < tileGroups.size(); q++) items.push_back({(double)tileGroups[q].first, 1, &tileGroups[q].second, q});

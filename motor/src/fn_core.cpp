@@ -68,9 +68,8 @@ VS_FN(instance_number) {
     int cnt = 0; g.eachTarget(a[0].num(), c, [&](Instance*) { cnt++; return false; }); return Value((double)cnt);
 }
 VS_FN(instance_nearest) {
-    std::vector<Instance*> v; g.collectTargets(a[2].num(), c, v);
     double best = 1e300; Instance* bi = nullptr; double x = a[0].num(), y = a[1].num();
-    for (Instance* i : v) { double d = (i->x - x) * (i->x - x) + (i->y - y) * (i->y - y); if (d < best) { best = d; bi = i; } }
+    g.eachTarget(a[2].num(), c, [&](Instance* i) { double d = (i->x - x) * (i->x - x) + (i->y - y) * (i->y - y); if (d < best) { best = d; bi = i; } return false; });
     return Value(bi ? (double)bi->id : NOONE);
 }
 VS_FN(instance_position) {
@@ -78,95 +77,21 @@ VS_FN(instance_position) {
     g.eachTarget(a[2].num(), c, [&](Instance* i) { if (g.pointInInstance(i, px, py)) { found = i->id; return true; } return false; });
     return found >= 0 ? Value((double)found) : Value(NOONE);
 }
-// ---- rejilla espacial para consultas de colision contra objetos con muchas instancias
-// En las salas grandes (outer_slum_2/6: ~330 bloques) el Alarm 0 de cada bloque hace ~30 position_meeting /
-// collision_rectangle contra los demas bloques: >1 millon de comprobaciones, 10 ms en PC y ~650 ms en la Vita.
-// La rejilla devuelve los candidatos cuya caja (ampliada 2 px) toca el punto/rectangulo y se prueban EN EL MISMO
-// ORDEN que eachTarget (indice en instancesOf), asi el resultado es identico. Se reconstruye si cambia la epoca de
-// geometria (runtime.cpp) o la lista del objeto.
+// ---- rejilla espacial para consultas de colision contra objetos con muchas instancias: la misma que la fase de colisiones (runtime.cpp).
+// Solo se rehace si se mueve alguna instancia de ese objeto. La de antes se rehacia con cualquier movimiento de la sala: en Sea Salt, el
+// jugador empujando una pared (position_meeting contra ~100 muros tras cada pixel) costaba 3 ms por frame en la Vita.
 extern uint64_t gGeomEpoch;
+const void* placeGridGet(Game& g, int target); void placeGridQuery(const void* G, double l, double t, double r, double b, std::vector<int>& out);
 namespace {
-struct CollGrid {
-    int obj = -1; uint64_t epoch = 0; const Instance* first = nullptr; size_t n = 0; uint64_t useTick = 0;
-    double ox = 0, oy = 0; int gw = 0, gh = 0; static constexpr double kCell = 64;
-    std::vector<std::vector<int>> cells;   // indices en instancesOf
-    std::vector<int> always;               // sin mascara o enormes: se prueban siempre
-};
-CollGrid gGrids[4];
-uint64_t gGridTick = 0;
-std::vector<int> gCand;
-constexpr size_t kGridMin = 32;
-
-CollGrid* gridFor(Game& g, int obj) {
-    const auto& list = g.instancesOf(obj);
-    if (list.size() < kGridMin) return nullptr;
-    CollGrid* best = &gGrids[0];
-    for (auto& cg : gGrids) {
-        if (cg.obj == obj) { best = &cg; break; }
-        if (cg.useTick < best->useTick) best = &cg;
-    }
-    CollGrid& G = *best;
-    G.useTick = ++gGridTick;
-    if (G.obj == obj && G.epoch == gGeomEpoch && G.n == list.size() && G.first == list[0]) return &G;
-    G.obj = obj; G.epoch = gGeomEpoch; G.n = list.size(); G.first = list[0];
-    G.always.clear();
-    std::vector<double> bb(list.size() * 4);
-    double minx = 1e18, miny = 1e18, maxx = -1e18, maxy = -1e18;
-    std::vector<char> ok(list.size(), 0);
-    for (size_t k = 0; k < list.size(); k++) {
-        Instance* i = list[k];
-        int m = g.maskOf(i);
-        if (m < 0 || m >= (int)g.sprites.size()) { G.always.push_back((int)k); continue; }
-        double l, t, r, b; g.bbox(i, l, t, r, b);
-        l -= 2; t -= 2; r += 2; b += 2;
-        if (!(r >= l && b >= t) || r - l > 8 * CollGrid::kCell || b - t > 8 * CollGrid::kCell) { G.always.push_back((int)k); continue; }
-        bb[k * 4] = l; bb[k * 4 + 1] = t; bb[k * 4 + 2] = r; bb[k * 4 + 3] = b; ok[k] = 1;
-        minx = std::min(minx, l); miny = std::min(miny, t); maxx = std::max(maxx, r); maxy = std::max(maxy, b);
-    }
-    if (minx > maxx) { G.gw = G.gh = 0; G.cells.clear(); return &G; }
-    G.ox = minx; G.oy = miny;
-    G.gw = std::min(1024, (int)((maxx - minx) / CollGrid::kCell) + 1);
-    G.gh = std::min(1024, (int)((maxy - miny) / CollGrid::kCell) + 1);
-    G.cells.assign((size_t)G.gw * G.gh, {});
-    for (size_t k = 0; k < list.size(); k++) {
-        if (!ok[k]) continue;
-        int x0 = (int)((bb[k * 4] - G.ox) / CollGrid::kCell), x1 = std::min(G.gw - 1, (int)((bb[k * 4 + 2] - G.ox) / CollGrid::kCell));
-        int y0 = (int)((bb[k * 4 + 1] - G.oy) / CollGrid::kCell), y1 = std::min(G.gh - 1, (int)((bb[k * 4 + 3] - G.oy) / CollGrid::kCell));
-        for (int y = y0; y <= y1; y++) for (int x = x0; x <= x1; x++) G.cells[(size_t)y * G.gw + x].push_back((int)k);
-    }
-    return &G;
-}
-
-// candidatos (indices ordenados) cuyo rectangulo puede tocar [l,r]x[t,b]; false = usar el recorrido normal
-bool gridCandidates(CollGrid& G, double l, double t, double r, double b) {
-    gCand.assign(G.always.begin(), G.always.end());
-    if (G.gw > 0) {
-        if (r < l) std::swap(l, r);
-        if (b < t) std::swap(t, b);
-        int x0 = (int)std::floor((l - G.ox) / CollGrid::kCell), x1 = (int)std::floor((r - G.ox) / CollGrid::kCell);
-        int y0 = (int)std::floor((t - G.oy) / CollGrid::kCell), y1 = (int)std::floor((b - G.oy) / CollGrid::kCell);
-        x0 = std::max(x0, 0); y0 = std::max(y0, 0); x1 = std::min(x1, G.gw - 1); y1 = std::min(y1, G.gh - 1);
-        if ((long long)(x1 - x0 + 1) * (y1 - y0 + 1) > 64) return false;   // consulta enorme: no compensa
-        for (int y = y0; y <= y1; y++) for (int x = x0; x <= x1; x++) {
-            const auto& c = G.cells[(size_t)y * G.gw + x];
-            gCand.insert(gCand.end(), c.begin(), c.end());
-        }
-    }
-    std::sort(gCand.begin(), gCand.end());
-    gCand.erase(std::unique(gCand.begin(), gCand.end()), gCand.end());
-    return true;
-}
-
 // recorre los destinos como eachTarget, usando la rejilla si el destino es un objeto con muchas instancias
 template <class F> bool eachTargetNear(Game& g, double target, Ctx& c, double l, double t, double r, double b, F&& f) {
     int tg = (int)target;
     if (tg >= 0 && tg < 100000 && tg < (int)g.isA.size()) {
-        if (CollGrid* G = gridFor(g, tg)) {
-            if (gridCandidates(*G, l, t, r, b)) {
-                const auto& list = g.instancesOf(tg);
-                for (int k : gCand) { Instance* p = list[k]; if (p->alive && f(p)) return true; }
-                return false;
-            }
+        if (const void* G = placeGridGet(g, tg)) {
+            static std::vector<int> cand; placeGridQuery(G, l, t, r, b, cand);
+            const auto& list = g.instancesOf(tg);
+            for (int k : cand) { Instance* p = list[k]; if (p->alive && f(p)) return true; }
+            return false;
         }
     }
     return g.eachTarget(target, c, f);
@@ -604,14 +529,5 @@ VS_FN(steam_send_screenshot) { return Value(); }
 VS_FN(steam_upload_score) { return Value(-1.0); }
 VS_FN(steam_download_scores) { return Value(-1.0); }
 VS_FN(steam_download_friends_scores) { return Value(-1.0); }
-
-// Para la fase de colisiones de Game::step (runtime.cpp): indices (en instancesOf(obj), ordenados) de las instancias
-// cuya caja puede tocar [l,r]x[t,b]. false = no aplica (pocas instancias o consulta enorme): recorrer todas.
-bool collCandidatesFor(Game& g, int obj, double l, double t, double r, double b, std::vector<int>& out) {
-    CollGrid* G = gridFor(g, obj);
-    if (!G || !gridCandidates(*G, l, t, r, b)) return false;
-    out.assign(gCand.begin(), gCand.end());
-    return true;
-}
 
 } // namespace vs

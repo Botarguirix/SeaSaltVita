@@ -1,5 +1,6 @@
 // Momodora (ruta mixta): funciones integradas de GMS 1.4 que usa Momodora y que el runner de Valdis no tenia.
 // Lo que necesita graficos nuevos (superficies, shaders) es de momento un sustituto que no dibuja: ver docs/RUTA_MIXTA.md.
+#include <unordered_set>
 #include "bgio.h"
 #include "runtime.h"
 #include "gfx.h"
@@ -559,7 +560,23 @@ VS_FN(draw_sprite_tiled_ext) {
     return Value();
 }
 // superficies: numero GMS (0, 1, ...) -> handle de gfx
-static std::vector<int> gSurf;
+static std::vector<int> gSurf, gSurfDe;   // gSurfDe: instancia que la creo
+// Al cambiar de sala: Sea Salt crea unas 8 superficies por sala y no las libera. vitaGL no pasa de unas 47 y el juego se cerraba tras ~30
+// salas (gira del 08-12). Se liberan las de instancias que ya no existen, salvo que una variable "...surf..." de otra o global la guarde.
+void momoSurfPurga(Game& g) {
+    std::unordered_set<int> vivas, usadas; static std::vector<char> esSurf;
+    if (esSurf.size() != g.d.varNames.size()) { esSurf.assign(g.d.varNames.size(), 0); for (size_t k = 0; k < esSurf.size(); k++) esSurf[k] = g.d.varNames[k].find("surf") != std::string::npos; }
+    auto mira = [&](int k, const Value& v) { if ((size_t)k < esSurf.size() && esSurf[k] && v.t == VT::Real) usadas.insert((int)v.r); };
+    auto una = [&](const Instance* i) { if (i && i->alive) { vivas.insert(i->id); i->vars.forEach(mira); } };
+    for (auto& p : g.insts) una(p.get());
+    for (auto& r : g.savedRooms) for (auto& p : r.second.insts) una(p.get());
+    for (size_t k = 0; k < esSurf.size(); k++) if (esSurf[k]) if (const Value* v = g.globals.get((int)k)) mira((int)k, *v);
+    int n = 0, q = 0;
+    for (size_t k = 0; k < gSurf.size(); k++) if (gSurf[k]) {
+        if ((int)k != g.appSurface && k < gSurfDe.size() && gSurfDe[k] >= 0 && !vivas.count(gSurfDe[k]) && !usadas.count((int)k)) { gfx::surfaceFree(gSurf[k]); gSurf[k] = 0; n++; } else q++;
+    }
+    if (n) logf("[superficies] liberadas %d de la sala anterior, quedan %d (framebuffers %d)%c", n, q, gfx::gFbosCreated, 10);
+}
 int momoSurfHandle(int id) { return id >= 0 && id < (int)gSurf.size() ? gSurf[id] : 0; }
 int momoSurfNew(int w, int h) {
     // GMS 1.4 (GR_Surface_Create del ejecutable de Mac): el numero sale de un contador que solo sube; un numero liberado NO se
@@ -573,7 +590,7 @@ bool gpuDbgActive(); void gpuDbgMark(const char* what);   // runtime.cpp (save/g
 static int divLuz(Game& g, Instance* i) { static const bool sin = std::getenv("VS_LUZENTERA") != nullptr; return !sin && i && i->obj >= 0 && g.d.objects[i->obj].name == "obj_light_controller" ? 4 : 1; }
 VS_FN(surface_create) {
     struct Dv { ~Dv() { gfx::gSurfDiv = 1; } } dv; gfx::gSurfDiv = divLuz(g, c.self);
-    int id = momoSurfNew(a[0].ival(), a[1].ival());
+    int id = momoSurfNew(a[0].ival(), a[1].ival()); if (id >= 0 && c.self) { gSurfDe.resize(gSurf.size(), -1); gSurfDe[id] = c.self->id; }
     if (gpuDbgActive()) { char b[120]; std::snprintf(b, sizeof b, "surface_create %d x %d -> %d (gfx %d, fbos creados %d)", a[0].ival(), a[1].ival(), id, momoSurfHandle(id), gfx::gFbosCreated); gpuDbgMark(b); }
     return Value((double)id);
 }

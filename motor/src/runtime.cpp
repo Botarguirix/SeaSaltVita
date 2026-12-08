@@ -619,7 +619,7 @@ void Game::destroyInstance(Instance* i, bool runEvent) {
         static std::vector<Instance*> enCurso; for (Instance* q : enCurso) if (q == i) return;
         enCurso.push_back(i); fireEvent(i, EV_DESTROY, 0); enCurso.pop_back();
     }
-    i->alive = false;
+    { extern uint64_t gMuertes; gMuertes++; } i->alive = false;
 }
 
 void Game::purgeDead() {
@@ -632,6 +632,7 @@ void Game::purgeDead() {
     insts.resize(w);
 }
 
+uint64_t gMuertes = 0;   // instancias destruidas (instance_find)
 long gByObjRebuilds = 0;   // pruebas (VS_PMSTAT)
 // gByObjBajas: desde la ultima reconstruccion solo se han desactivado instancias. Las listas sirven aun para desactivar mas
 // (instance_deactivate_object, 8 veces por frame en las salas grandes); para todo lo demas se rehacen.
@@ -1170,7 +1171,7 @@ void Game::gotoRoom(int r, bool first) {
         } else {
             for (auto& p : insts) if (p->alive && !p->persistent) { p->alive = false; }
         }
-        purgeDead();
+        purgeDead(); { void momoSurfPurga(Game&); momoSurfPurga(*this); }
         gpuDbgMark("fin de la sala anterior");
     }
     tB = tC = tD = profNow();
@@ -1425,7 +1426,7 @@ void placeGridQuery(const void* G, double l, double t, double r, double b, std::
     stepGridQuery(*(const StepGrid*)G, l, t, r, b, 0, out);
 }
 
-void recortesFrame(Game& g); bool recortePaso(Game& g, Instance* i);   // atajos.cpp
+void recortesFrame(Game& g); bool recortePaso(Game& g, Instance* i); bool recorteLejos(const Game& g, const Instance* i);   // atajos.cpp
 void Game::step() {
     frame++; recortesFrame(*this);
     gpuDbgMark("inicio del paso");
@@ -1474,7 +1475,7 @@ void Game::step() {
         if (i->image_index >= n) { i->image_index -= n; fireEvent(i, EV_OTHER, OTHER_ANIMEND); }
         else if (i->image_index < 0) { i->image_index += n; fireEvent(i, EV_OTHER, OTHER_ANIMEND); }
     }
-    for (size_t k = 0; k < list.size(); k++) if (tiene(k, EV_STEP, STEP_BEGIN)) fireEvent(list[k], EV_STEP, STEP_BEGIN);
+    for (size_t k = 0; k < list.size(); k++) if (tiene(k, EV_STEP, STEP_BEGIN) && !recorteLejos(*this, list[k])) fireEvent(list[k], EV_STEP, STEP_BEGIN);
     phase(0);
     CORTE();
     // alarmas
@@ -1633,7 +1634,7 @@ void Game::step() {
     }
     phase(6);
     CORTE();
-    for (size_t k = 0; k < list.size(); k++) if (tiene(k, EV_STEP, STEP_END)) fireEvent(list[k], EV_STEP, STEP_END);
+    for (size_t k = 0; k < list.size(); k++) if (tiene(k, EV_STEP, STEP_END) && !recorteLejos(*this, list[k])) fireEvent(list[k], EV_STEP, STEP_END);
     phase(7);
     CORTE();
     phase(8);

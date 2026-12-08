@@ -1003,6 +1003,7 @@ Vert* quadsAbrir(int tex, int n, float& iw, float& ih) {
     iw = 1.f / w; ih = 1.f / h;
     bindBatch(tex, n * 6); size_t n0 = gBatch.size(); gBatch.resize(n0 + n * 6); return (Vert*)&gBatch[n0];
 }
+bool simple() { return !gHud.on && !gQuadRec && !gDiscard; }
 void quadsCerrar(int sobran) { gBatch.resize(gBatch.size() - sobran * 6); }
 bool quadsRecord(int tex, const float* xy, int n, const float uvPix[8], uint32_t c, float alpha) {
     if (!gRecOnly || !gQuadRec || tex <= -1000 || gHud.on) return false;

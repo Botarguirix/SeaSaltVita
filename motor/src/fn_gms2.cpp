@@ -160,17 +160,18 @@ VS_FN(path_set_kind) { if (auto* p = cam(g, a[0])) { p->smooth = a[1].truthy(); 
 
 // ---- rejillas de busqueda (mp_grid): -1 ocupada, 0 libre
 struct Rejilla { double x, y, cw, ch; int w, h; std::vector<int> d; };
-static std::vector<Rejilla> gRej;
+static std::vector<Rejilla> gRej; extern bool gRecortes;
+static uint64_t gRejVer = 1;   // cambia con cada cambio de una rejilla
 static Rejilla* rej(const Value& v) { int k = v.ival(); return k >= 0 && k < (int)gRej.size() ? &gRej[k] : nullptr; }
 VS_FN(mp_grid_create) { Rejilla r{a[0].num(), a[1].num(), a[4].num(), a[5].num(), std::max(0, a[2].ival()), std::max(0, a[3].ival()), {}}; r.d.assign((size_t)r.w * r.h, 0); gRej.push_back(std::move(r)); return Value((double)(gRej.size() - 1)); }
-VS_FN(mp_grid_clear_all) { if (auto* r = rej(a[0])) std::fill(r->d.begin(), r->d.end(), 0); return Value(); }
+VS_FN(mp_grid_clear_all) { gRejVer++; if (auto* r = rej(a[0])) std::fill(r->d.begin(), r->d.end(), 0); return Value(); }
 static void zona(const Rejilla& r, double l, double t, double rr, double b, int& x0, int& y0, int& x1, int& y1) {
     if (l > rr) std::swap(l, rr); if (t > b) std::swap(t, b);
     x0 = std::max(0, (int)std::floor((l - r.x) / r.cw)); x1 = std::min(r.w - 1, (int)std::floor((rr - r.x) / r.cw)); y0 = std::max(0, (int)std::floor((t - r.y) / r.ch)); y1 = std::min(r.h - 1, (int)std::floor((b - r.y) / r.ch));
 }
-VS_FN(mp_grid_clear_rectangle) { if (auto* r = rej(a[0])) { int x0, y0, x1, y1; zona(*r, a[1].num(), a[2].num(), a[3].num(), a[4].num(), x0, y0, x1, y1); for (int x = x0; x <= x1; x++) for (int y = y0; y <= y1; y++) r->d[x * r->h + y] = 0; } return Value(); }
+VS_FN(mp_grid_clear_rectangle) { gRejVer++; if (auto* r = rej(a[0])) { int x0, y0, x1, y1; zona(*r, a[1].num(), a[2].num(), a[3].num(), a[4].num(), x0, y0, x1, y1); for (int x = x0; x <= x1; x++) for (int y = y0; y <= y1; y++) r->d[x * r->h + y] = 0; } return Value(); }
 VS_FN(mp_grid_add_instances) {
-    auto* r = rej(a[0]); if (!r) return Value(); bool prec = a[2].truthy();
+    gRejVer++; auto* r = rej(a[0]); if (!r) return Value(); bool prec = a[2].truthy();
     g.eachTarget(a[1].num(), c, [&](Instance* i) {
         if (!i->active || g.maskOf(i) < 0) return false;
         double l, t, rr, b; g.bbox(i, l, t, rr, b); int x0, y0, x1, y1; zona(*r, l, t, rr, b, x0, y0, x1, y1);
@@ -185,6 +186,32 @@ VS_FN(mp_grid_path) {   // por anchura desde el origen; primero en recto y luego
     int xs = (int)std::floor((sx - r->x) / r->cw), ys = (int)std::floor((sy - r->y) / r->ch), xg = (int)std::floor((gx - r->x) / r->cw), yg = (int)std::floor((gy - r->y) / r->ch);
     auto en = [&](int x, int y) { return x >= 0 && y >= 0 && x < W && y < H; };
     if (!en(xs, ys) || !en(xg, yg) || r->d[xs * H + ys] < 0 || r->d[xg * H + yg] < 0) return Value(0.0);
+    // Recorte: muchas criaturas piden camino hasta el mismo sitio en el mismo frame (20 a la vez: 85 ms en la Vita). La busqueda se hace una
+    // vez desde la meta y cada una la sigue desde su casilla: caminos igual de cortos, aunque pueden elegir otro lado al empatar.
+    if (gRecortes) {
+        static std::vector<int> f, cf; static uint64_t ver = 0; static int rk = -1, met = -1; static bool dg = false; const int m = xg * H + yg;
+        if (ver != gRejVer || rk != a[0].ival() || met != m || dg != diag) {
+            ver = gRejVer; rk = a[0].ival(); met = m; dg = diag; f = r->d; cf.clear(); f[m] = 1; cf.push_back(m);
+            for (size_t q = 0; q < cf.size(); q++) {
+                const int v = cf[q], x = v / H, y = v % H, k = f[v] + 1; auto paso = [&](int dx, int dy) { return en(x + dx, y + dy) && r->d[(x + dx) * H + y + dy] >= 0; };
+                auto pon = [&](int dx, int dy) { int& w = f[(x + dx) * H + y + dy]; if (w == 0) { w = k; cf.push_back((x + dx) * H + y + dy); } };
+                const bool f4 = paso(-1, 0), f6 = paso(1, 0), f8 = paso(0, -1), f2 = paso(0, 1);
+                if (f4) pon(-1, 0); if (f6) pon(1, 0); if (f8) pon(0, -1); if (f2) pon(0, 1);
+                if (diag) { if (f4 && f2 && paso(-1, 1)) pon(-1, 1); if (f6 && f2 && paso(1, 1)) pon(1, 1); if (f4 && f8 && paso(-1, -1)) pon(-1, -1); if (f6 && f8 && paso(1, -1)) pon(1, -1); }
+            }
+        }
+        int x = xs, y = ys; if (f[x * H + y] <= 0) return Value(0.0);
+        p->px.clear(); p->py.clear(); p->ps.clear(); p->closed = false; p->smooth = false;
+        auto add = [&](double X, double Y) { p->px.push_back((float)X); p->py.push_back((float)Y); p->ps.push_back(100); };
+        add(sx, sy); static const int ex[8] = {-1, 1, 0, 0, -1, 1, -1, 1}, ey[8] = {0, 0, -1, 1, 1, 1, -1, -1};
+        while (x != xg || y != yg) {
+            const int k = f[x * H + y] - 1; int n = 0;
+            for (; n < (diag ? 8 : 4); n++) if (en(x + ex[n], y + ey[n]) && f[(x + ex[n]) * H + y + ey[n]] == k && (n < 4 || (f[(x + ex[n]) * H + y] >= 0 && f[x * H + y + ey[n]] >= 0))) break;
+            if (n >= (diag ? 8 : 4)) break;
+            x += ex[n]; y += ey[n]; if (x != xg || y != yg) add(r->x + r->cw * x + r->cw / 2, r->y + r->ch * y + r->ch / 2);
+        }
+        add(gx, gy); pathCompute(*p); return Value(true);
+    }
     static std::vector<int> cola; cola.clear(); auto& d = r->d; bool ok = false;
     d[xs * H + ys] = 1; cola.push_back(xs * H + ys);
     for (size_t q = 0; q < cola.size(); q++) {
