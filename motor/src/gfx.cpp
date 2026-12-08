@@ -1189,38 +1189,56 @@ static int copyForSelfDraw(int h) {
     return gTmpSurf;
 }
 // ---------------------------------------------------------------- Momodora: shaders
-// Cache de shaders compilados (Vita): compilar GLSL en vitaGL cuesta ~0,5 s por shader (los 9 de Momodora daban un paron de
-// ~5 s al entrar en la primera sala). La primera vez se guarda el GXP (vglGetShaderBinary) junto a los fuentes, con el hash del
-// codigo en el nombre; despues se carga con glShaderBinary. Si el codigo cambia, el hash cambia y se vuelve a compilar.
+// Shaders en la Vita. La libvitaGL instalada va sin comprobaciones y en su modo normal (POSTPONED) compila al enlazar: siempre
+// responde "compilado" y, si fallo, glLinkProgram usa un puntero nulo y el juego se cae. Con SHADER_PAIR se compila en
+// glCompileShader: el fallo se ve, se escribe el mensaje del compilador y no se enlaza.
+// El resultado de cada pareja (vertices + fragmentos) se guarda en gShaderCacheDir con el hash de los dos codigos: la pareja se
+// guarda y se lee junta porque comparten las posiciones de los "varying".
 std::string gShaderCacheDir;
 static GLuint compileOne(GLenum type, const std::string& src, std::string& log) {
-#ifdef __vita__
-    std::string cpath;
-    if (!gShaderCacheDir.empty()) {
-        uint64_t h = 1469598103934665603ull ^ (uint64_t)type; for (unsigned char ch : src) h = (h ^ ch) * 1099511628211ull;
-        char nb[64]; std::snprintf(nb, sizeof nb, "/cache_%016llx.gxp", (unsigned long long)h); cpath = gShaderCacheDir + nb;
-        if (FILE* f = std::fopen(cpath.c_str(), "rb")) {
-            std::vector<char> bin; char buf[4096]; size_t n; while ((n = std::fread(buf, 1, sizeof buf, f)) > 0) bin.insert(bin.end(), buf, buf + n);
-            std::fclose(f);
-            if (!bin.empty()) { GLuint s = glCreateShader(type); glShaderBinary(1, &s, 0, bin.data(), (GLsizei)bin.size()); return s; }
-        }
-    }
-#endif
     GLuint s = glCreateShader(type); const char* p = src.c_str(); glShaderSource(s, 1, &p, nullptr); glCompileShader(s);
     GLint ok = 0; glGetShaderiv(s, GL_COMPILE_STATUS, &ok);
     if (!ok) { char b[2048]; GLsizei n = 0; glGetShaderInfoLog(s, sizeof b, &n, b); log += std::string(b, n); return 0; }
-#ifdef __vita__
-    if (!cpath.empty()) {
-        static std::vector<char> bin(512 * 1024); GLsizei len = 0;
-        vglGetShaderBinary(s, (GLsizei)bin.size(), &len, bin.data());
-        if (len > 0) if (FILE* f = std::fopen(cpath.c_str(), "wb")) { std::fwrite(bin.data(), 1, (size_t)len, f); std::fclose(f); }
-    }
-#endif
     return s;
 }
+#ifdef __vita__
+static std::string gSharkMsg;
+static void sharkLog(const char* m, shark_log_level lv, int line) { if (lv == SHARK_LOG_ERROR && gSharkMsg.size() < 3000) gSharkMsg += "linea " + std::to_string(line) + ": " + (m ? m : "") + "\n"; }
+static void compilaPareja(const std::string& vs, const std::string& fs, GLuint& v, GLuint& f, std::string& log) {
+    v = f = 0; std::string ruta;
+    if (!gShaderCacheDir.empty()) {
+        uint64_t h = 1469598103934665603ull; for (const std::string* t : {&vs, &fs}) { for (unsigned char ch : *t) h = (h ^ ch) * 1099511628211ull; h = (h ^ 0x1FF) * 1099511628211ull; }
+        char nb[64]; std::snprintf(nb, sizeof nb, "/par_%016llx.gxp", (unsigned long long)h); ruta = gShaderCacheDir + nb;
+        if (FILE* a = std::fopen(ruta.c_str(), "rb")) {
+            uint32_t n[2] = {0, 0}; std::vector<char> b; bool ok = std::fread(n, 4, 2, a) == 2 && n[0] && n[1] && n[0] < (1u << 20) && n[1] < (1u << 20);
+            if (ok) { b.resize(n[0] + n[1]); ok = std::fread(b.data(), 1, b.size(), a) == b.size() && std::fgetc(a) == EOF; }
+            std::fclose(a);
+            if (ok) { v = glCreateShader(GL_VERTEX_SHADER); glShaderBinary(1, &v, 0, b.data(), (GLsizei)n[0]); f = glCreateShader(GL_FRAGMENT_SHADER); glShaderBinary(1, &f, 0, b.data() + n[0], (GLsizei)n[1]); return; }
+        }
+    }
+    // El compilador de Sony corre con el FPSCR con el que arranca la Vita (FZ + DN), no con el que main pone para la logica
+    uint32_t fp; __asm__ volatile("vmrs %0, fpscr" : "=r"(fp)); { uint32_t x = fp | (1u << 24) | (1u << 25); __asm__ volatile("vmsr fpscr, %0" :: "r"(x)); }
+    shark_install_log_cb(sharkLog);
+    for (int k = 0; k < 2; k++) {   // siempre los dos, aunque falle el primero: el traductor los cuenta por parejas
+        gSharkMsg.clear(); gfxLog("[gfx] shader: compilando %s\n", k ? "fragmentos" : "vertices");
+        GLuint& s = k ? f : v; s = compileOne(k ? GL_FRAGMENT_SHADER : GL_VERTEX_SHADER, k ? fs : vs, log);
+        if (!s) log += (k ? "fragmentos: " : "vertices: ") + (gSharkMsg.empty() ? std::string("sin mensaje (falta libshacccg.suprx?)") : gSharkMsg);
+    }
+    __asm__ volatile("vmsr fpscr, %0" :: "r"(fp));
+    if (!v || !f || ruta.empty()) return;
+    std::vector<char> b(1024 * 1024); GLsizei n[2] = {0, 0};
+    vglGetShaderBinary(v, (GLsizei)b.size(), &n[0], b.data()); vglGetShaderBinary(f, (GLsizei)b.size() - n[0], &n[1], b.data() + n[0]);
+    if (FILE* a = std::fopen(ruta.c_str(), "wb")) { std::fwrite(n, 4, 2, a); std::fwrite(b.data(), 1, (size_t)(n[0] + n[1]), a); std::fclose(a); }   // si se corta, el tamano no cuadra y se vuelve a compilar
+}
+#endif
 int shaderCreate(const std::string& vs, const std::string& fs, std::string& log) {
     if (!glCreateShader) { log = "sin GL 2.0"; return -1; }
+#ifdef __vita__
+    vglSetSemanticBindingMode(VGL_MODE_SHADER_PAIR);
+    GLuint v, f; compilaPareja(vs, fs, v, f, log);
+#else
     GLuint v = compileOne(GL_VERTEX_SHADER, vs, log), f = compileOne(GL_FRAGMENT_SHADER, fs, log);
+#endif
     if (!v || !f) return -1;
     GLuint p = glCreateProgram(); glAttachShader(p, v); glAttachShader(p, f);
     glBindAttribLocation(p, 0, "in_Position"); glBindAttribLocation(p, 1, "in_Colour"); glBindAttribLocation(p, 2, "in_TextureCoord");
@@ -1249,7 +1267,11 @@ int shaderUniform(int idx, const std::string& name) {
     if (cache.size() < gProgs.size()) cache.resize(gProgs.size());
     auto& c = cache[idx]; auto it = c.find(name);
     if (it != c.end()) return it->second;
+#ifdef __vita__
+    int loc = glGetUniformLocation(gProgs[idx].id, name == "texture" ? "textura_" : name.c_str());   // renombrado en cargaShader
+#else
     int loc = glGetUniformLocation(gProgs[idx].id, name.c_str());
+#endif
     c.emplace(name, loc); return loc;
 }
 void shaderUniformArr(int loc, const float* v, int n) { if (loc < 0 || gProg < 0) return; flush(); glUniform1fv(loc, n, v); }

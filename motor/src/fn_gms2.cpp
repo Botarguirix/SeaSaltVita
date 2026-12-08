@@ -136,7 +136,7 @@ VS_FN(layer_get_all) { std::vector<int> d; for (auto& t : g.tiles) if (d.empty()
 VS_FN(layer_get_depth) { return Value(a[0].num()); }
 VS_FN(layer_get_all_elements) { Value r = Value::newArr(); r.a->rows.resize(1); for (auto& t : g.tiles) if (t.depth == a[0].ival()) r.a->rows[0].push_back(Value((double)t.id)); return r; }
 VS_FN(layer_get_element_type) { return Value(7.0); }   // layerelementtype_tile
-VS_FN(layer_tile_visible) { int id = a[0].ival(); for (auto& t : g.tiles) if (t.id == id) { t.visible = a[1].truthy(); break; } return Value(); }
+VS_FN(layer_tile_visible) { int id = a[0].ival(); for (auto& t : g.tiles) if (t.id == id) { if (t.visible != a[1].truthy()) { t.visible = !t.visible; gTileEpoch++; } break; } return Value(); }
 
 // ---- caminos creados por el juego. Cada numero se usa una vez libre; los del archivo de datos no se borran
 static std::unordered_set<int> gPLibre;

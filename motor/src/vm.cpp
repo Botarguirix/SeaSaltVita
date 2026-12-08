@@ -200,7 +200,7 @@ void watchDump(Game& g) {
     auto top = [&](std::vector<double>& ms, std::vector<int>& n, bool fn) {
         std::vector<int> idx; for (size_t i = 0; i < ms.size(); i++) if (ms[i] > 2) idx.push_back((int)i);
         std::sort(idx.begin(), idx.end(), [&](int a, int b) { return ms[a] > ms[b]; });
-        for (size_t k = 0; k < idx.size() && k < 6; k++)
+        for (size_t k = 0; k < idx.size() && k < (g.prof ? 40u : 6u); k++)
             logf("[sala]   %s %s: %.0f ms en %d llamadas\n", fn ? "funcion" : "script", fn ? g.d.functions[idx[k]].c_str() : g.d.codes[idx[k]].name.c_str(), ms[idx[k]], n[idx[k]]);
     };
     logf("[sala] desglose de la entrada a %s (builtins %.0f ms):\n", g.room >= 0 ? g.d.rooms[g.room].name.c_str() : "-", tot);

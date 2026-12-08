@@ -9,7 +9,8 @@
 namespace vs {
 
 struct TPage { uint16_t sx, sy, sw, sh, tx, ty, tw, th, bw, bh; int tex; };
-struct Mask { uint32_t w = 0, h = 0; std::vector<uint8_t> bits; // filas de (w+7)/8 bytes, MSB primero
+struct Mask { mutable std::vector<uint32_t> r32;   /* filas de 32 bits ya alineadas (mascaras de hasta 32 de ancho; filaBits) */
+    uint32_t w = 0, h = 0; std::vector<uint8_t> bits; // filas de (w+7)/8 bytes, MSB primero
     bool get(int x, int y) const {
         if (x < 0 || y < 0 || (uint32_t)x >= w || (uint32_t)y >= h) return false;
         uint32_t stride = (w + 7) / 8;

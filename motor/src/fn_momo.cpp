@@ -632,10 +632,17 @@ static int cargaShader(Game& g, int k) {
 #else
     const char *ev = ".glv", *ef = ".glf";   // PC: GLSL de escritorio
 #endif
-    std::ifstream v(g.dataDir + "/shaders/" + std::to_string(k) + ev), f(g.dataDir + "/shaders/" + std::to_string(k) + ef);
+    const std::string suelto = g.saveDir + "/../shaders/" + std::to_string(k), dentro = g.dataDir + "/shaders/" + std::to_string(k);   // <partidas>/../shaders: para probar cambios sin reinstalar
+    std::ifstream v(suelto + ev), f(suelto + ef); if (!v.is_open()) v.open(dentro + ev); if (!f.is_open()) f.open(dentro + ef);
     if (!v || !f) return -1;
     std::stringstream sv, sf; sv << v.rdbuf(); sf << f.rdbuf(); std::string fsrc = sf.str(), log;
 #ifdef __vita__
+    // "texture" es palabra reservada en Cg: la funcion pasa a texture2D y el nombre (variable o uniforme, shaders 17, 19, 20) a textura_ (ver gfx::shaderUniform)
+    auto letra = [](char ch) { return std::isalnum((unsigned char)ch) || ch == '_'; };
+    for (size_t q = 0; (q = fsrc.find("texture", q)) != std::string::npos; q += 7) {
+        if ((q && letra(fsrc[q - 1])) || (q + 7 < fsrc.size() && letra(fsrc[q + 7]))) continue;
+        size_t e = fsrc.find_first_not_of(" 	", q + 7); fsrc.replace(q, 7, e != std::string::npos && fsrc[e] == '(' ? "texture2D" : "textura_");
+    }
     // shd_fire: en Cg una global calculada con un uniforme es otro uniforme (valdria 0)
     if (size_t q = fsrc.find("int i_fires = int(fires);"); q != std::string::npos) fsrc.replace(q, 25, "#define i_fires int(fires)");
     for (size_t q = 0, m = fsrc.find("void main"); q < m && m != std::string::npos; q = fsrc.find('\n', q) + 1) {   // las demas globales con valor (px, water_col...), igual: "static"
@@ -647,6 +654,8 @@ static int cargaShader(Game& g, int k) {
     if (id < 0) logf("[shader] %d no compila: %s\n", k, log.c_str()); else logf("[shader] %d listo en %.0f ms\n", k, (Game::profNow() - t0) / 1000.0);
     return id;
 }
+// Prueba (save/shaderprueba con una lista de numeros): compila esos shaders en orden; el registro dice en cual se queda
+void probarShaders(Game& g) { if (FILE* f = std::fopen((g.saveDir + "/shaderprueba").c_str(), "r")) { int k; while (std::fscanf(f, "%d", &k) == 1) cargaShader(g, k); std::fclose(f); logf("[shader] fin de la prueba\n"); } }
 static int shProg(Game& g, const Value& v) { int k = v.ival(); if (k < 0 || k >= 64) return -1; if (!gShHecho[k]) { gShHecho[k] = true; gShProg[k] = cargaShader(g, k); } return gShProg[k]; }
 int shProgDe(Game& g, const Value& v) { return shProg(g, v); }
 VS_FN(shader_set) { gfx::shaderSet(shProg(g, a[0])); return Value(); }
@@ -658,14 +667,15 @@ VS_FN(shader_set_uniform_f) { float v[4] = {0, 0, 0, 0}; int k = std::min(4, n -
 VS_FN(shader_is_compiled) { return Value(shProg(g, a[0]) >= 0 ? 1.0 : 0.0); }
 
 // ------------------------------------------------------------------ tiles
-VS_FN(tile_delete) { int id = a[0].ival(); for (size_t i = 0; i < g.tiles.size(); i++) if (g.tiles[i].id == id) { g.tiles.erase(g.tiles.begin() + i); g.tileSig++; break; } return Value(); }
+extern uint64_t gTileEpoch;
+VS_FN(tile_delete) { int id = a[0].ival(); for (size_t i = 0; i < g.tiles.size(); i++) if (g.tiles[i].id == id) { g.tiles.erase(g.tiles.begin() + i); gTileEpoch++; break; } return Value(); }
 VS_FN(tile_get_ids) {   // GMS 1.4: array con los ids de todos los tiles de la sala (scr_world_swap los recorre; sin el array se colgaba)
     Value r = Value::newArr(); int k = 0;
     for (auto& t : g.tiles) r.set(0, k++, Value((double)t.id));
     return r;
 }
-VS_FN(tile_set_alpha) { int id = a[0].ival(); for (auto& t : g.tiles) if (t.id == id) t.alpha = a[1].num(); return Value(); }
-VS_FN(tile_set_background) { int id = a[0].ival(); for (auto& t : g.tiles) if (t.id == id) { t.bg = a[1].ival(); g.tileSig++; } return Value(); }
+VS_FN(tile_set_alpha) { int id = a[0].ival(); for (auto& t : g.tiles) if (t.id == id) t.alpha = a[1].num(); gTileEpoch++; return Value(); }
+VS_FN(tile_set_background) { int id = a[0].ival(); for (auto& t : g.tiles) if (t.id == id) { t.bg = a[1].ival(); gTileEpoch++; } return Value(); }
 
 // ------------------------------------------------------------------ audio (de momento sin streams ni posicion)
 VS_FN(audio_get_name) { int s = a[0].ival(); return Value::str(s >= 0 && s < (int)g.d.sounds.size() ? g.d.sounds[s].name : ""); }

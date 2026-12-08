@@ -358,7 +358,9 @@ bool Game::init(const std::string& dd, const std::string& gd, const std::string&
             }
             cur = d.objects[cur].parent;
         }
-        for (auto& [k, ev] : evTable[o]) if ((k >> 32) == EV_COLLISION) collisionPairs[o].push_back((int)(k & 0xffffffff));
+        // Los choques con el evento vacio (obj_minion contra obj_minion: con 160 criaturas, 24 ms en la Vita) no hacen nada si no hay solidos
+        static const bool todos = std::getenv("VS_CHOQUESVACIOS") != nullptr; bool solidos = todos; for (auto& ob : d.objects) solidos |= ob.solid;
+        for (auto& [k, ev] : evTable[o]) if ((k >> 32) == EV_COLLISION && (solidos || ev.code < 0 || d.codes[ev.code].ins.size() > 1)) collisionPairs[o].push_back((int)(k & 0xffffffff));
         evList[o].assign(evTable[o].begin(), evTable[o].end());
         std::sort(evList[o].begin(), evList[o].end(), [](const std::pair<uint64_t, EvRef>& a, const std::pair<uint64_t, EvRef>& b) { return a.first < b.first; });
     }
@@ -839,8 +841,14 @@ struct PtXf {
 }
 
 // 32 pixeles de la fila sy desde la columna sx (bit 31 = el primero); fuera de la mascara, 0
+static uint32_t filaBitsLenta(const Mask& m, int sx, int sy);
 static inline uint32_t filaBits(const Mask& m, int sx, int sy) {
     if (sy < 0 || (uint32_t)sy >= m.h || sx <= -32 || sx >= (int)m.w) return 0;
+    if (m.w > 32) return filaBitsLenta(m, sx, sy);
+    if (m.r32.size() != m.h) { std::vector<uint32_t> f(m.h); for (uint32_t y = 0; y < m.h; y++) f[y] = filaBitsLenta(m, 0, (int)y); m.r32.swap(f); }
+    const uint32_t v = m.r32[sy]; return sx >= 0 ? v << sx : v >> -sx;
+}
+static uint32_t filaBitsLenta(const Mask& m, int sx, int sy) {
     const int st = (int)(m.w + 7) / 8; const uint8_t* f = &m.bits[(size_t)sy * st];
     int k = sx >> 3; uint64_t v = 0;   // sx >> 3 redondea hacia abajo tambien con negativos
     for (int j = 0; j < 5; j++) v = (v << 8) | (k + j >= 0 && k + j < st ? f[k + j] : 0);
@@ -854,14 +862,16 @@ static inline uint32_t espejo(uint32_t v) {
 }
 // Sin giro y con escala 1 o -1, cada pixel de pantalla cae en un pixel de la mascara: se comparan 32 de golpe.
 static inline bool dirPix(const PtXf& P) { return !P.precise || (!P.rot && (P.xs == 1 || P.xs == -1) && (P.ys == 1 || P.ys == -1)); }
+static inline int techo(double v) { int i = (int)v; return i + (v > i); }   // como std::ceil y std::floor, sin llamar a libm
+static inline int suelo(double v) { int i = (int)v; return i - (v < i); }
 static bool chocaBits(const PtXf& A, const PtXf& B, int l, int t, int r, int bo) {
     const PtXf* P[2] = {&A, &B}; int kx[2] = {}, ky[2] = {};
     for (int i = 0; i < 2; i++) {   // centro de pixel dentro de las dos cajas, como PtXf::test
         const PtXf& p = *P[i];
-        l = std::max(l, (int)std::ceil(p.l - 0.5)); r = std::min(r, (int)std::ceil(p.r + 0.5) - 1);
-        t = std::max(t, (int)std::ceil(p.t - 0.5)); bo = std::min(bo, (int)std::ceil(p.b + 0.5) - 1);
+        l = std::max(l, techo(p.l - 0.5)); r = std::min(r, techo(p.r + 0.5) - 1);
+        t = std::max(t, techo(p.t - 0.5)); bo = std::min(bo, techo(p.b + 0.5) - 1);
         if (!p.precise) continue;
-        kx[i] = (int)std::floor(p.xs > 0 ? 0.5 - p.x + p.ox : p.x - 0.5 + p.ox); ky[i] = (int)std::floor(p.ys > 0 ? 0.5 - p.y + p.oy : p.y - 0.5 + p.oy);
+        kx[i] = suelo(p.xs > 0 ? 0.5 - p.x + p.ox : p.x - 0.5 + p.ox); ky[i] = suelo(p.ys > 0 ? 0.5 - p.y + p.oy : p.y - 0.5 + p.oy);
     }
     for (int y = t; y <= bo; y++) for (int x = l; x <= r; x += 32) {
         uint32_t v = 0xffffffffu; if (r - x < 31) v = ~(0xffffffffu >> (r - x + 1));
@@ -914,6 +924,7 @@ bool Game::instancesCollide(const Instance* a, const Instance* b) const {
 static std::vector<PtXf> gPasoP; static PtXf gPasoS;
 void pasoIni(Game& g, const Instance* s) { gPasoP.clear(); gPasoS = PtXf(); gPasoS.init(g, s); }
 int pasoMas(Game& g, const Instance* i) { gPasoP.emplace_back(); gPasoP.back().init(g, i); return (int)gPasoP.size() - 1; }
+bool pasoDirecto(int k) { return dirPix(gPasoS) && dirPix(gPasoP[k]); }
 // s ya esta en la posicion a probar y (l, t, r, b) es su caja, que cruza la del obstaculo k
 bool pasoChoca(Game& g, const Instance* s, double l, double t, double r, double b, int k, const Instance* i) {
     PtXf& A = gPasoS; const PtXf& B = gPasoP[k];
@@ -1414,12 +1425,14 @@ void placeGridQuery(const void* G, double l, double t, double r, double b, std::
     stepGridQuery(*(const StepGrid*)G, l, t, r, b, 0, out);
 }
 
+void recortesFrame(Game& g); bool recortePaso(Game& g, Instance* i);   // atajos.cpp
 void Game::step() {
-    frame++;
+    frame++; recortesFrame(*this);
     gpuDbgMark("inicio del paso");
     if (gProfPhaseOnly && prof && !gProfLight) gSlowFnWatch = 1 << 30;   // acumula por script/funcion todo el rato
     else if (gSlowFnWatch > 0 && --gSlowFnWatch == 0) watchDump(*this);
     if (gNeighbourAt && frame >= gNeighbourAt) { gNeighbourAt = 0; prefetchNeighbours(*this); }
+    if (prof) { static int sala = -1; if (room != sala) { profDump(); sala = room; } }   // cada sala por separado
     if (prof) {
         if (profFn.empty() && !gProfPhaseOnly) { profFn.assign(d.functions.size(), 0); profFnN.assign(d.functions.size(), 0);
                               profCode.assign(d.codes.size(), 0); profCodeN.assign(d.codes.size(), 0); }
@@ -1502,7 +1515,7 @@ void Game::step() {
                 Instance* i = list[k]; if (i->alive && i->active && !eventBlocked(i, EV_STEP) && !f(i)) fireEvent(i, EV_STEP, STEP_NORMAL); }
             k--; continue;
         }
-        fireEvent(list[k], EV_STEP, STEP_NORMAL);
+        if (!recortePaso(*this, list[k])) fireEvent(list[k], EV_STEP, STEP_NORMAL);
     }
     phase(3);
     CORTE();

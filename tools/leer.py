@@ -1,15 +1,23 @@
-"""Pasa el codigo intermedio (build/aot_gen) a algo legible con nombres. Uso: leer.py data.win carpeta_aot patron_de_evento [max_lineas]"""
+"""Pasa el codigo intermedio (build/aot_gen) a algo legible con nombres. Uso: leer.py data.win|game.vsd carpeta_aot patron_de_evento [max_lineas]"""
 import struct, re, glob, sys
-b = open(sys.argv[1], 'rb').read(); u = lambda o: struct.unpack_from('<I', b, o)[0]; st = lambda o: b[o:b.index(b'\0', o)].decode('latin1'); ch = {}; o = 8
-while o < len(b) - 8: ch[b[o:o+4].decode()] = (o + 8, u(o + 4)); o += 8 + u(o + 4)
-v, n = ch['VARI']; V = []
-for k in range((n - 12) // 20):
-    x = st(u(v + 12 + 20 * k))
-    if x not in V: V.append(x)
-f = ch['FUNC'][0]; F = []
-for k in range(u(f)): F.append(st(u(f + 4 + 12 * k)))
-q = ch['STRG'][0]; S = [st(u(q + 4 + 4 * k) + 4) for k in range(u(q))]
-q = ch['OBJT'][0]; O = [st(u(u(q + 4 + 4 * k))) for k in range(u(q))]
+if sys.argv[1].endswith('.vsd'):   # sin el juego a mano: nombres sacados con vsdinfo
+    import os, subprocess
+    q = lambda m: subprocess.run([os.path.abspath('build/pc/vsdinfo.exe'), sys.argv[1], m], capture_output=True).stdout.decode('utf8', 'replace').splitlines()
+    V = q('vars'); F = q('funcs'); O = [x.split(' ')[1] for x in q('objects') if x]; S = {}
+    for x in q('strings'):
+        k, _, t = x.partition(' ')
+        if k.isdigit(): S[int(k)] = t
+else:
+    b = open(sys.argv[1], 'rb').read(); u = lambda o: struct.unpack_from('<I', b, o)[0]; st = lambda o: b[o:b.index(b'\0', o)].decode('latin1'); ch = {}; o = 8
+    while o < len(b) - 8: ch[b[o:o+4].decode()] = (o + 8, u(o + 4)); o += 8 + u(o + 4)
+    v, n = ch['VARI']; V = []
+    for k in range((n - 12) // 20):
+        x = st(u(v + 12 + 20 * k))
+        if x not in V: V.append(x)
+    f = ch['FUNC'][0]; F = []
+    for k in range(u(f)): F.append(st(u(f + 4 + 12 * k)))
+    q = ch['STRG'][0]; S = [st(u(q + 4 + 4 * k) + 4) for k in range(u(q))]
+    q = ch['OBJT'][0]; O = [st(u(u(q + 4 + 4 * k))) for k in range(u(q))]
 sys.stdout.reconfigure(encoding='utf8')
 T = {'-1': 'self', '-2': 'other', '-5': 'global'}
 CM = {'1': '<', '2': '<=', '3': '==', '4': '!=', '5': '>=', '6': '>'}; mx = int(sys.argv[4]) if len(sys.argv) > 4 else 10**9; pat = re.compile(sys.argv[3])

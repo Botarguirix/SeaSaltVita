@@ -1,6 +1,9 @@
 // Funciones audio_* de GMS1 sobre el mezclador propio.
 #include "runtime.h"
 #include "audio.h"
+#include <cstring>
+#include <dirent.h>
+#include <unordered_set>
 
 namespace vs {
 
@@ -10,13 +13,13 @@ static float gEmitter[64] = {};
 static int gNextEmitter = 0;
 static int gMusicVoice = 0; static float gMusicGain = 1;
 
+static std::unordered_set<int> gOggs;   // sonidos de snd/ que son .ogg
 static bool soundPath(Game& g, int snd, std::string& path, bool& ogg) {
     if (snd < 0 || snd >= (int)g.d.sounds.size()) return false;
     const Sound& s = g.d.sounds[snd];
     if (s.embedded >= 0) {   // los largos estan comprimidos (tools/vsaudio)
-        static std::unordered_map<int, bool> esOgg; auto it = esOgg.find(s.embedded);
-        if (it == esOgg.end()) { FILE* f = std::fopen((g.dataDir + "/snd/" + std::to_string(s.embedded) + ".ogg").c_str(), "rb"); if (f) std::fclose(f); it = esOgg.emplace(s.embedded, f != nullptr).first; }
-        if (it->second) { path = g.dataDir + "/snd/" + std::to_string(s.embedded) + ".ogg"; ogg = true; return true; }
+        // lista de .ogg leida una vez (audioInit): probar con fopen costaba 40-100 ms en la Vita la primera vez que sonaba cada efecto
+        if (gOggs.count(s.embedded)) { path = g.dataDir + "/snd/" + std::to_string(s.embedded) + ".ogg"; ogg = true; return true; }
     }
     if (s.embedded >= 0) { path = g.dataDir + "/snd/" + std::to_string(s.embedded) + ".wav"; ogg = false; return true; }
     if (!s.file.empty()) {
@@ -60,7 +63,14 @@ VS_FN(audio_sound_get_gain) {
     return Value(id >= kInstBase ? (double)audio::gain(id - kInstBase) : id >= 0 && id < (int)g.d.sounds.size() ? (double)g.d.sounds[id].volume : 0.0);
 }
 
-void Game::audioInit() { audio::init(); }
+void Game::audioInit() {
+    audio::init();
+    if (DIR* dd = opendir((dataDir + "/snd").c_str())) {
+        while (dirent* e = readdir(dd)) { const char* p = std::strrchr(e->d_name, '.'); if (p && !std::strcmp(p, ".ogg")) gOggs.insert(std::atoi(e->d_name)); }
+        closedir(dd);
+    }
+    logf("[audio] %d sonidos ogg\n", (int)gOggs.size());
+}
 void Game::audioUpdate() {}
 
 VS_FN(audio_play_sound) { return Value((double)playSnd(g, a[0].ival(), a[2].truthy(), 1.0f)); }

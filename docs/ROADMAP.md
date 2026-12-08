@@ -1,6 +1,6 @@
 # Sea Salt en PS Vita: estado y pasos
 
-Todo lo marcado como hecho se ha visto **solo en PC**. En la consola (07-12): el programa arranca en unos 2 s, pero se quedo en negro al entrar en el menu y la consola dejo de responder al cerrarlo. La version siguiente (shaders uno a uno) esta compilada y **sin probar**.
+Lo marcado como hecho se ha visto en PC. En la consola (08-12) se han visto el titulo y room_farm_1; por el registro pasan tambien el prologo y el mapa. Ya no se cierra al entrar en el menu.
 
 ## Hecho
 - El conversor lee el juego (GameMaker Studio 2, bytecode 17) y no falta ninguna funcion.
@@ -25,9 +25,27 @@ Todo lo marcado como hecho se ha visto **solo en PC**. En la consola (07-12): el
 6. Quitar del motor lo que no usa este juego (logros, bossrush, debugtour, divLuz, capaLuz) y los comentarios heredados.
 
 ## Falta en la consola
-1. Probar la version con shaders uno a uno: el registro dice cual se compila (`[shader] N`) y cuanto tarda. Los globales con valor se pasan a `static` para el compilador de la Vita.
-2. Medir memoria, carga y ms por frame: titulo, prologo, tutorial, room_farm_1 con 40, 80 y 160 criaturas.
-3. Shaders (29) y luces.
+1. (hecho) Arranque y menu. Compilan los 29 shaders (0,4-1,2 s la primera vez; luego unos 15 ms desde `ux0:data/seasalt/shcache`). Causas del negro:
+   - draw_set_font agotaba la memoria: las fuentes chinas y japonesas reservaban una ficha por cada hueco. Ahora van con indice.
+   - `texture` es palabra reservada del compilador de Sony (shaders 17, 19, 20, 22): se renombra al cargar.
+   - La libvitaGL instalada no comprueba errores: un shader que falla ya no se enlaza y el error sale en el registro.
+2. Velocidad. Medido a 444 MHz, sin saltar dibujo, criaturas moviendose (ms por frame, meta 16,7 entre los dos):
+
+   | Donde | fps al principio | Logica ahora | Dibujo ahora | fps ahora |
+   |---|---|---|---|---|
+   | Menu | 60 | 0,4 | 9 | 60 |
+   | room_map | 29 | 0,4 | 11 | 60 |
+   | room_farm_1, 40 criaturas | 25-30 | 7-8 | 5-6 | 60 |
+   | room_farm_1, 80 | 14-19 | 9-10 | 6 | 58-60 |
+   | room_farm_1, 160 | 7 | 15-17 | 8-12 | 35-42 |
+   | room_city_3, 80 | 10-12 | 14-20 | 9-14 | 31-40 |
+
+   - Sin cambiar nada del juego (huellas e imagenes iguales): sonidos sin fopen de prueba, choques por medio pixel, mascaras de 32 bits, textos fuera de pantalla, choques con evento vacio (obj_minion contra obj_minion) y tiles por bloques.
+   - Recortes (motor/src/atajos.cpp; `save/sinrecortes` los quita, `VS_RECORTES=1` los pone en PC): las criaturas que siguen al jugador piensan 1 de cada 2-3 frames (el doble si estan atascadas) y repiten el movimiento; esquivan hasta 90 grados; BUDGET_MODE, el modo economico de la version de Switch (sin niebla, menos fuego, sangre y particulas).
+   - El robot juega la campana hasta room_woods_horseboss (60000 frames) con y sin recortes, con menos de 1 % de diferencia de tiempo y sin cierres. Falta que lo juegue una persona.
+   - Siguiente: tirones de 50-100 ms en room_city_3 (alarmas y rafagas de obj_sound), obj_player_Step_0, obj_minion_Draw_0 y sangre; medir peleas con jefes.
+   - Estabilidad: fopen no es seguro entre hilos en este SDK (`__sfp_lock_acquire` vacio); arreglado con --wrap=__sfp en main_vita.cpp. Causo un cierre al arrancar.
+3. Ver que los efectos de los shaders y las luces salen como en PC, sala por sala.
 4. Segun lo medido, decidir recortes visibles. Meta: 60 fps y juego completo.
 
 ## Como repetir las pruebas
@@ -38,3 +56,6 @@ Todo lo marcado como hecho se ha visto **solo en PC**. En la consola (07-12): el
 - Codigo nativo: `build/pc/vsaot work/out/vsdata/game.vsd build/aot_gen 6000`, borrar los aot_NNN.cpp que sobren de antes, configurar con cmake y compilar.
 - Ejercito: `VS_EJERCITO=40 vsrunner ... --det 5 --hash 100 --warp room_map 60 room_farm_1 --bench 1300 --frames 2500` (40 de cada uno de 4 tipos). Las huellas deben coincidir antes y despues de cada cambio.
 - `VS_COLCHECK=1` compara cada choque con el metodo lento.
+- Consola: `save/ejercito` (numero por tipo) con `save/warp.txt` y `save/guion.txt` hace lo mismo que VS_EJERCITO. `save/shaderprueba` compila una lista de shaders al arrancar.
+- Caidas: `python tools/volcado.py volcado.psp2dmp build/vita/vsvita` dice en que funcion se cerro.
+- LiveArea: `python tools/livearea.py icono carga fondo`. Si el juego ya estaba instalado sin artes, la Vita solo cambia el icono: hay que borrarlo e instalarlo de nuevo. Pendiente.

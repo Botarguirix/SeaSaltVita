@@ -68,10 +68,12 @@ VS_FN(collision_circle) {   // caja contra circulo; con "prec" ademas la mascara
     return Value(found >= 0 ? (double)found : NOONE);
 }
 const void* placeGridGet(Game& g, int target); void placeGridQuery(const void* G, double l, double t, double r, double b, std::vector<int>& out);   // runtime.cpp
-void pasoIni(Game& g, const Instance* s); int pasoMas(Game& g, const Instance* i); bool pasoChoca(Game& g, const Instance* s, double l, double t, double r, double b, int k, const Instance* i);   // runtime.cpp
+void pasoIni(Game& g, const Instance* s); int pasoMas(Game& g, const Instance* i); bool pasoChoca(Game& g, const Instance* s, double l, double t, double r, double b, int k, const Instance* i); bool pasoDirecto(int k);   // runtime.cpp
+struct PasoUlt { int id = -1; double gx = 0, gy = 0, obj = 0; }; PasoUlt gPasoUlt;   // ultimo paso pedido (atajos.cpp)
 static Value paso(Game& g, Ctx& c, double gx, double gy, double st, double obj, bool soloSolidos) {
     Instance* s = c.self; if (!s) return Value(0.0);
     static BuiltinFn pm = builtinRegistry()["place_meeting"], pf = builtinRegistry()["place_free"];
+    gPasoUlt.id = s->id; gPasoUlt.gx = gx; gPasoUlt.gy = gy; gPasoUlt.obj = obj;
     double dx = gx - s->x, dy = gy - s->y, dist = std::sqrt(dx * dx + dy * dy);
     // Los obstaculos que puede tocar en este paso se apuntan una vez (su caja contra la de la instancia mas 3 pasos por cada lado) y las
     // hasta 74 pruebas miran solo esos: mismo resultado. VS_PASOLENTO: como antes
@@ -79,16 +81,34 @@ static Value paso(Game& g, Ctx& c, double gx, double gy, double st, double obj, 
     auto fina = [&](Instance* i) { const RSprite& q = g.sprites[g.maskOf(i)]; return q.precise && !q.masks.empty(); }; const bool sf = rap && fina(s);
     if (rap) {
         pasoIni(g, s); cerca.clear(); double l, t, r, b, m = std::fabs(st) * 3 + 2; g.bbox(s, l, t, r, b); l -= m; t -= m; r += m; b += m;
-        auto mira = [&](Instance* i) { if (i != s && i->alive && i->active && g.maskOf(i) >= 0) { double l2, t2, r2, b2; g.bbox(i, l2, t2, r2, b2); if (l2 <= r && r2 >= l && t2 <= b && b2 >= t) cerca.push_back({l2, t2, r2, b2, i, sf || fina(i), -1}); } return false; };
+        const float cx = (float)((l + r) / 2), cy = (float)((t + b) / 2), hw = (float)((r - l) / 2) + 3, hh = (float)((b - t) / 2) + 3;   // descarte por distancia, sin leer la caja guardada (en la Vita, memoria lejana)
+        auto lejos = [&](const Instance* i) { const int m = g.maskOf(i); if (m < 0 || m >= (int)g.sprites.size()) return m < 0; const float R = g.sprites[m].ext * std::max(std::fabs(i->xscale), std::fabs(i->yscale)); return std::fabs(i->x - cx) > R + hw || std::fabs(i->y - cy) > R + hh; };
+        auto mira = [&](Instance* i) { if (i != s && !lejos(i) && i->alive && i->active && g.maskOf(i) >= 0) { double l2, t2, r2, b2; g.bbox(i, l2, t2, r2, b2); if (l2 <= r && r2 >= l && t2 <= b && b2 >= t) cerca.push_back({l2, t2, r2, b2, i, sf || fina(i), -1}); } return false; };
         const void* G = obj >= 0 && obj < (double)g.d.objects.size() && g.instancesOf((int)obj).size() >= 400 ? placeGridGet(g, (int)obj) : nullptr; static std::vector<int> cand;   // paredes: rejilla por zonas
         if (G) { placeGridQuery(G, l, t, r, b, cand); const auto& li = g.instancesOf((int)obj); for (int k : cand) mira(li[k]); } else g.eachTarget(obj, c, mira);
     }
+    // Atajo: sin giro y con escala 1 o -1, la caja (redondeada) y la mascara de la instancia caen en los mismos pixeles en todo el cuadrado
+    // de medio pixel donde esta, asi que la respuesta se apunta por cuadrado. Las criaturas apretadas prueban 37 direcciones a 1-2 pixeles.
+    struct Cua { int x, y; unsigned gen; bool choca; }; static Cua cua[1024]; static unsigned gen = 0; gen++; constexpr double kEps = 0.008;   // error de la direccion aproximada, en medios pixeles
+    const bool medios = rap && !cerca.empty() && s->angle == 0 && std::fabs(s->xscale) == 1 && std::fabs(s->yscale) == 1 && std::fabs(s->x) < 1e4f && std::fabs(s->y) < 1e4f && std::fabs(st) < 100;
+    auto cuadro = [&](double x, double y, double eps, int& hx, int& hy) -> Cua* {   // nullptr: en un borde (o a menos de eps)
+        const double X = x * 2 + 1048576, Y = y * 2 + 1048576; hx = (int)X; hy = (int)Y; const double fx = X - hx, fy = Y - hy;
+        return fx <= eps || fx >= 1 - eps || fy <= eps || fy >= 1 - eps ? nullptr : &cua[(hx & 31) << 5 | (hy & 31)];
+    };
+    auto seguro = [&](double x, double y) { int hx, hy; const Cua* q = cuadro(x, y, kEps, hx, hy); return q && q->gen == gen && q->x == hx && q->y == hy && q->choca; };   // choca sin duda
     auto libre = [&](double x, double y) {
         if (rap) {
             if (cerca.empty()) return true;
-            float ox = s->x, oy = s->y; s->x = (float)x; s->y = (float)y; s->bbc.m = -2; bool hit = false;
+            const float fx = (float)x, fy = (float)y; int hx = 0, hy = 0; Cua* q = medios && std::fabs(fx) < 2e4f && std::fabs(fy) < 2e4f ? cuadro(fx, fy, 0, hx, hy) : nullptr;
+            if (q && q->gen == gen && q->x == hx && q->y == hy) return !q->choca;
+            float ox = s->x, oy = s->y; s->x = fx; s->y = fy; s->bbc.m = -2; bool hit = false, apunta = q != nullptr;
             double l, t, r, b; g.bbox(s, l, t, r, b);
-            for (size_t k = 0; k < cerca.size(); k++) { Ob& o = cerca[k]; if (l <= o.r && o.l <= r && t <= o.b && o.t <= b && (!o.fino || pasoChoca(g, s, l, t, r, b, o.k < 0 ? (o.k = pasoMas(g, o.i)) : o.k, o.i))) { hit = true; if (k) std::swap(cerca[k], cerca[k / 2]); break; } }
+            for (size_t k = 0; k < cerca.size(); k++) {
+                Ob& o = cerca[k]; if (!(l <= o.r && o.l <= r && t <= o.b && o.t <= b)) continue;
+                if (o.fino) { if (o.k < 0) o.k = pasoMas(g, o.i); if (!pasoDirecto(o.k)) apunta = false; if (!pasoChoca(g, s, l, t, r, b, o.k, o.i)) continue; }
+                hit = true; if (k) std::swap(cerca[k], cerca[k / 2]); break;
+            }
+            if (apunta) *q = {hx, hy, gen, hit};
             s->x = ox; s->y = oy; s->bbc.m = -2; return !hit;
         }
         Value v[3] = {Value(x), Value(y), Value(obj)}; if (soloSolidos) return !pf || pf(g, c, v, 2).truthy(); return !pm(g, c, v, 3).truthy(); };
@@ -96,7 +116,11 @@ static Value paso(Game& g, Ctx& c, double gx, double gy, double st, double obj, 
     if (dist == 0) return Value(1.0);
     double dir = std::atan2(-dy, dx) * 180 / M_PI;
     if (dist <= st) { if (libre(gx, gy)) { mover(gx, gy); s->direction = (float)(dir < 0 ? dir + 360 : dir); return Value(1.0); } return Value(0.0); }
-    for (int k = 0; k <= 18; k++) for (int sg = 1; sg >= -1; sg -= 2) {   // direccion a la meta y, si choca, giros de 10 grados
+    static double tc[19], ts[19]; if (tc[0] == 0) for (int k = 0; k <= 18; k++) { tc[k] = std::cos(k * M_PI / 18); ts[k] = std::sin(k * M_PI / 18); }
+    const double c0 = dx / dist, s0 = -dy / dist;
+    extern bool gRecortes; const int kMax = gRecortes && rap ? 9 : 18;   // recorte: solo hasta 90 grados a cada lado
+    for (int k = 0; k <= kMax; k++) for (int sg = 1; sg >= -1; sg -= 2) {   // direccion a la meta y, si choca, giros de 10 grados
+        if (medios && k) { const double ax = (c0 * tc[k] - sg * s0 * ts[k]) * st, ay = -(s0 * tc[k] + sg * c0 * ts[k]) * st; if (seguro(s->x + ax, s->y + ay) || seguro(s->x + ax * 3, s->y + ay * 3)) continue; }
         double d = dir + sg * k * 10, r = d * M_PI / 180, cx = std::cos(r), sy = -std::sin(r);
         if (libre(s->x + cx * st, s->y + sy * st) && libre(s->x + cx * st * 3, s->y + sy * st * 3)) { mover(s->x + cx * st, s->y + sy * st); d = std::fmod(d + 720, 360); s->direction = (float)d; return Value(0.0); }
         if (!k) break;
@@ -104,6 +128,9 @@ static Value paso(Game& g, Ctx& c, double gx, double gy, double st, double obj, 
     return Value(0.0);
 }
 bool mpPaso(Game& g, Ctx& c, double gx, double gy, double st, double obj) { return paso(g, c, gx, gy, st, obj, false).truthy(); }
+bool pasoLibre(Game& g, Instance* s, double x, double y, double obj) {   // una sola prueba: place_meeting en (x, y)
+    static BuiltinFn pm = builtinRegistry()["place_meeting"]; Ctx c{s, s}; Value v[3] = {Value(x), Value(y), Value(obj)}; return !pm(g, c, v, 3).truthy();
+}
 VS_FN(mp_potential_step) { return paso(g, c, a[0].num(), a[1].num(), a[2].num(), -3, !a[3].truthy()); }
 VS_FN(mp_potential_step_object) { return paso(g, c, a[0].num(), a[1].num(), a[2].num(), a[3].num(), false); }
 VS_FN(path_reverse) {   // cambia el path para todos, como en GameMaker

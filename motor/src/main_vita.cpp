@@ -197,6 +197,18 @@ extern "C" int sceAppMgrGrowMemory(unsigned int size, int killMiniApps); // SceA
 // marcas de arranque escritas directamente (sin newlib/bgio): dicen hasta donde llego el programa si se cuelga
 // Cada marca lleva los ms desde la primera marca (1.3: medir el tiempo del logo de vitaGL y de cada fase).
 static uint64_t gBootT0 = 0;
+// fopen no es seguro entre hilos en este SDK: __sfp (busca un FILE libre) llama a __sfp_lock_acquire, que esta vacio. Si dos hilos abren
+// un archivo a la vez se llevan el mismo FILE y el monton se corrompe (volcado del 08-12: principal y cargador de texturas). Se enlaza
+// con --wrap=__sfp y el candado va aqui; dentro no hay lecturas de la tarjeta.
+static SceKernelLwMutexWork gSfpMx; static bool gSfpOk = false;
+__attribute__((constructor(101))) static void sfpIni() { gSfpOk = sceKernelCreateLwMutex(&gSfpMx, "vs_sfp", 2 /* recursivo */, 0, nullptr) >= 0; }
+extern "C" void* __real___sfp(void* r);
+extern "C" void* __wrap___sfp(void* r) {
+    if (gSfpOk) sceKernelLockLwMutex(&gSfpMx, 1, nullptr);
+    void* f = __real___sfp(r);
+    if (gSfpOk) sceKernelUnlockLwMutex(&gSfpMx, 1);
+    return f;
+}
 static void bootMark(const char* s) {
     if (!gBootT0) gBootT0 = sceKernelGetProcessTimeWide();
     char b[96]; int n = std::snprintf(b, sizeof b, "%s %u ms\n", s, (unsigned)((sceKernelGetProcessTimeWide() - gBootT0) / 1000));
@@ -247,7 +259,7 @@ static void samplerDump(vs::Game& g) {
 }
 
 static bool gDrawSkip = true;
-namespace vs { extern bool gMomoDraw; void momoPreloadShaders(Game& g); }
+namespace vs { extern bool gMomoDraw; void probarShaders(Game& g); extern bool gRecortes; }
 long gDiscardFrames = 0;   // frames sin dibujar (se informan en [perf])
 
 // Fuente alternativa del menu de MODS: la fuente latina del sistema de la Vita (scePvf), en negrita. Se lee de la
@@ -353,7 +365,7 @@ int main(int, char**) {
     sceTouchSetSamplingState(SCE_TOUCH_PORT_BACK, SCE_TOUCH_SAMPLING_STATE_START);
 
     std::string root = kRoot, dataDir = "app0:vsdata", gameDir = "app0:game", saveDir = root + "/save";
-    sceIoMkdir(root.c_str(), 0777); sceIoMkdir(saveDir.c_str(), 0777);
+    sceIoMkdir(root.c_str(), 0777); sceIoMkdir(saveDir.c_str(), 0777); vs::gRecortes = !vs::testFileExists(saveDir, "sinrecortes"); gfx::gShaderCacheDir = root + "/shcache"; sceIoMkdir(gfx::gShaderCacheDir.c_str(), 0777);
     respaldarPartidas(saveDir);
 
     static Game game;
@@ -387,7 +399,7 @@ int main(int, char**) {
          (unsigned)(vglMemFree(VGL_MEM_VRAM) >> 20), (unsigned)(vglMemFree(VGL_MEM_RAM) >> 20),
          (unsigned)(vglMemFree(VGL_MEM_PHYCONT) >> 20), (unsigned)(vglMemFree(VGL_MEM_ALL) >> 20));
 
-    bootMark("init ok");
+    bootMark("init ok"); vs::probarShaders(game);
     logf("[arranque] game.vsd: lectura %.0f ms, analisis %.0f ms\n", vs::gVsdReadMs, vs::gVsdParseMs);
     if (vs::testFileExists(saveDir, "yycperfil")) {   // Momodora: perfilador de la logica traducida; un numero dentro = umbral de "evento lento" en us
         vs::gYycPerf = true;
@@ -419,6 +431,7 @@ int main(int, char**) {
         std::fclose(wf);
         vs::logf("[warp] %d saltos de depuracion cargados de save/warp.txt\n", (int)warps.size());
     }
+    int ejercito = 0; if (FILE* ef = std::fopen((saveDir + "/ejercito").c_str(), "r")) { if (std::fscanf(ef, "%d", &ejercito) != 1) ejercito = 0; std::fclose(ef); }   // prueba: como VS_EJERCITO en PC (N de cada uno de los 4 primeros tipos, con warp.txt)
     int roomEnterFrame = 0, lastRoom = -1;
     vs::gFontOpen = vitaFontOpen; vs::gFontGlyph = vitaFontGlyph;
     vs::gFontCachePath = dataDir + "/fuente_sistema.cache";   // atlas de la fuente del sistema, generado en esta consola
@@ -469,6 +482,10 @@ int main(int, char**) {
     while (!game.endRequested) {
         if (!warps.empty()) {
             if (game.room != lastRoom) { lastRoom = game.room; roomEnterFrame = game.frame; }
+            if (ejercito > 0) {
+                static int vm = -2; if (vm == -2) { vm = -1; for (size_t k = 0; k < game.d.varNames.size(); k++) if (game.d.varNames[k] == "minions_stored") vm = (int)k; }
+                for (auto& w : warps) if (vm >= 0 && game.room >= 0 && game.d.rooms[game.room].name == w.from) for (int k = 0; k < 4; k++) game.globals[vm].set(0, k, vs::Value((double)ejercito));
+            }
             for (auto& w : warps)
                 if (w.delay >= 0 && game.d.rooms[game.room].name == w.from && game.frame - roomEnterFrame == w.delay) {
                     for (size_t r = 0; r < game.d.rooms.size(); r++) if (game.d.rooms[r].name == w.to) game.pendingRoom = (int)r;
@@ -580,7 +597,7 @@ int main(int, char**) {
         gfx::perf().swapMs += (sceKernelGetProcessTimeWide() - t2) / 1000.0;   // espera a la GPU / vsync
         game.perfFrame((t1 - t0) / 1000.0, (t2 - t1) / 1000.0);
         { uint64_t tf = sceKernelGetProcessTimeWide(); vs::debugTourAfterFrame(game, (t1 - t0) / 1000.0, (t2 - t1) / 1000.0, (tf - prevFrameT) / 1000.0); prevFrameT = tf; }
-        if (game.prof) { game.profPhase[11] += (double)(t2 - t1); if (game.profFrames >= 600) game.profDump(); }
+        if (game.prof) { game.profPhase[11] += (double)(t2 - t1); if (game.profFrames >= 120) game.profDump(); }
 
         {   // primeros frames presentados: cuanto tarda en verse el juego tras el logo
             static int shown = 0;

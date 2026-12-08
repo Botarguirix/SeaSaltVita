@@ -154,11 +154,12 @@ void Game::drawInstanceDefault(Instance* i) {
 
 // ------------------------------------------------------------------ fuentes (font_add_sprite)
 struct RGlyph { SFrame f; double w = 0, offset = 0; bool valid = false; };
-struct RFont { int first = 32; std::vector<RGlyph> glyphs; double lineH = 16, spaceW = 8; int spr = -1; double sep = 0; bool prop = true; };
+struct RFont { int first = 32; std::vector<RGlyph> glyphs; std::vector<uint16_t> idx;   /* idx (fuentes de datos): caracter - first -> glyphs; 0 = vacio */ double lineH = 16, spaceW = 8; int spr = -1; double sep = 0; bool prop = true; };
 static std::vector<RFont> gFonts;
 
 static const RGlyph* glyphFor(const RFont& f, uint32_t ch) {
     int k = (int)ch - f.first;
+    if (!f.idx.empty()) return k < 0 || k >= (int)f.idx.size() ? nullptr : &f.glyphs[f.idx[k]];
     if (k < 0 || k >= (int)f.glyphs.size()) return nullptr;
     return &f.glyphs[k];
 }
@@ -384,6 +385,10 @@ extern bool gMomoDraw;
 void Game::drawText(double x, double y, const std::string& s0, double xs, double ys, double ang, uint32_t c1, uint32_t c2, uint32_t c3, uint32_t c4, double alpha, double sep, double w) {
     if (fontCur < 0 || fontCur >= (int)gFonts.size()) return;
     if (static const char* tl = std::getenv("VS_TEXTLOG"); tl && frame == std::atoi(tl)) logf("[texto] '%s' x=%.3f y=%.3f esc=%.3f,%.3f ang=%.1f h=%d v=%d fuente=%d destino=%d alfa=%.2f color=%06x lineH=%.1f%c", s0.c_str(), x, y, xs, ys, ang, drawHalign, drawValign, fontCur, gfx::surfaceTarget(), alpha, c1, gFonts[fontCur].lineH, 10);   // pruebas (PC)
+    // El mapa dibuja ~300 textos por frame de menus que esperan a la derecha de la pantalla o transparentes: 25 ms en la Vita
+    if (gfx::sinEfecto((float)alpha)) return;
+    double cam[4]; const bool conCam = ang == 0 && xs > 0 && ys > 0 && !gfx::hudGet().on && gfx::cameraRect(cam); const double marg = 8 + gFonts[fontCur].lineH * 2;
+    if (conCam && ((drawHalign == 0 && x > cam[2] + marg * xs) || (drawValign == 0 && y > cam[3] + marg * ys))) return;
     // 9.9: tamano del texto (MODS). Letras mas pequenas con el mismo ancho de caja: menos lineas y cabe en el cuadro
     // (el ancho de ajuste w va en unidades sin escalar: se divide para que en pantalla siga midiendo lo mismo)
     if (gMods.tsize < 100) { double k = gMods.tsize / 100.0; xs *= k; ys *= k; if (w > 0) w /= k; }
@@ -400,6 +405,7 @@ void Game::drawText(double x, double y, const std::string& s0, double xs, double
     // Momodora (GR_Text_Draw): las mitades son division ENTERA; con 7,5 las letras caian en medio pixel y perdian una fila o columna
     auto mitad = [](double v) { return gMomoDraw ? std::trunc(v / 2) : v / 2; };
     double yoff = drawValign == 1 ? -mitad(totalH) : drawValign == 2 ? -totalH : 0;
+    if (conCam) { const double x0 = x + (drawHalign == 1 ? -maxW / 2 : drawHalign == 2 ? -maxW : 0) * xs, y0 = y + yoff * ys, mx = marg * xs, my = marg * ys; if (x0 - mx > cam[2] || x0 + maxW * xs + mx < cam[0] || y0 - my > cam[3] || y0 + totalH * ys + my < cam[1]) return; }
     double ca = 1, sa = 0;   // angulo 0 (lo normal): cos/sin exactos sin libm
     if (ang != 0) { double a = ang * M_PI / 180.0; ca = std::cos(a); sa = std::sin(a); }
     // HUD encogido: el texto entero va hacia el ancla que corresponde al CENTRO del bloque (no a su origen): asi un texto
@@ -565,7 +571,7 @@ static void ensureDataFonts(Game& g) {
         int lo = 0x7fffffff, hi = 0, maxh = 1;
         for (auto& gl : df.glyphs) { lo = std::min<int>(lo, gl.ch); hi = std::max<int>(hi, gl.ch); maxh = std::max<int>(maxh, gl.h); }
         if (df.glyphs.empty()) { lo = 32; hi = 32; }
-        f.first = lo; f.glyphs.resize(hi - lo + 1); f.lineH = maxh;
+        f.first = lo; f.idx.resize(hi - lo + 1); f.glyphs.reserve(df.glyphs.size() + 1); f.glyphs.emplace_back(); f.lineH = maxh;   // una ficha por hueco (fuentes chinas: 65000) agotaba la memoria de la Vita
         SFrame page = df.tpag >= 0 && df.tpag < (int)g.d.tpages.size() ? SFrame() : SFrame();
         const TPage* tp = df.tpag >= 0 && df.tpag < (int)g.d.tpages.size() ? &g.d.tpages[df.tpag] : nullptr;
         (void)page;
@@ -576,11 +582,11 @@ static void ensureDataFonts(Game& g) {
                 rg.f.sx = tp->sx + gl.x; rg.f.sy = tp->sy + gl.y; rg.f.sw = gl.w; rg.f.sh = gl.h;
                 rg.f.tx = gl.offset; rg.f.ty = 0; rg.f.bw = gl.w; rg.f.bh = gl.h;
             }
-            f.glyphs[gl.ch - lo] = rg;
+            uint16_t& ix = f.idx[gl.ch - lo]; if (ix) f.glyphs[ix] = rg; else { ix = (uint16_t)f.glyphs.size(); f.glyphs.push_back(rg); }
             if (gl.ch == ' ') f.spaceW = gl.shift;
         }
         gDataFont.push_back((int)gFonts.size());
-        gFonts.push_back(f);
+        gFonts.push_back(std::move(f));
     }
 }
 // Momodora: font_add_sprite_ext(sprite, cadena_de_caracteres, proporcional, separacion): el fotograma k es el caracter k
@@ -793,6 +799,23 @@ static const bool gAppSurf = true;   // el juego no lee application_surface: se 
 bool gMomoDraw = true;   // Momodora: orden de dibujo de GMS 1.4 con application_surface (yyc.cpp lo activa)
 int momoSurfHandle(int id); int momoSurfNew(int w, int h);   // fn_momo.cpp
 // Perfilador de dibujo por partes (save/profdibujo en la Vita, VS_PROFDIBUJO en PC): informe cada 300 frames dibujados
+extern uint64_t gTileEpoch;   // fn_core.cpp: cambia con cada tile nuevo, movido, oculto...
+struct TileBlo { int tex = -1; float l = 0, t = 0, r = 0, b = 0, iw = 0, ih = 0; std::vector<gfx::Vert> v; std::vector<float> uv; };
+static std::vector<std::vector<TileBlo>> gTileBlo;   // por grupo de tileGroups
+static void tileBloque(Game& g, std::vector<TileBlo>& bl, const Tile& t) {   // los mismos vertices que drawFramePart + gfx::quad
+    if (t.bg < 0 || t.bg >= (int)g.backgrounds.size()) return;
+    const SFrame& f = g.backgrounds[t.bg].f; double fx0 = f.tx, fy0 = f.ty;
+    double ix0 = std::max(fx0, (double)t.sx), iy0 = std::max(fy0, (double)t.sy), ix1 = std::min(fx0 + f.sw, (double)t.sx + t.w), iy1 = std::min(fy0 + f.sh, (double)t.sy + t.h);
+    if (ix1 <= ix0 || iy1 <= iy0) return;
+    const float u0 = (float)(f.sx + (ix0 - fx0)), v0 = (float)(f.sy + (iy0 - fy0)), u1 = (float)(f.sx + (ix1 - fx0)), v1 = (float)(f.sy + (iy1 - fy0));
+    const float X0 = (float)(t.x + (ix0 - t.sx) * t.xscale), Y0 = (float)(t.y + (iy0 - t.sy) * t.yscale), X1 = (float)(t.x + (ix1 - t.sx) * t.xscale), Y1 = (float)(t.y + (iy1 - t.sy) * t.yscale);
+    const float l = std::min(X0, X1), r = std::max(X0, X1), tp = std::min(Y0, Y1), b = std::max(Y0, Y1);
+    if (bl.empty() || bl.back().tex != f.tex || bl.back().v.size() >= 32 * 6) { bl.emplace_back(); bl.back().tex = f.tex; bl.back().l = l; bl.back().r = r; bl.back().t = tp; bl.back().b = b; }
+    TileBlo& B = bl.back(); B.l = std::min(B.l, l); B.r = std::max(B.r, r); B.t = std::min(B.t, tp); B.b = std::max(B.b, b);
+    const float a = std::max(0.f, std::min(1.f, (float)t.alpha)); const uint32_t c = (t.blend & 0xFFFFFF) | (uint32_t)(uint8_t)(long)((double)(a * 255) + 0.5) << 24;
+    const float x[4] = {X0, X1, X1, X0}, y[4] = {Y0, Y0, Y1, Y1}, u[4] = {u0, u1, u1, u0}, v[4] = {v0, v0, v1, v1};
+    for (int k : {0, 1, 2, 0, 2, 3}) { B.v.push_back({x[k], y[k], 0, 0, c}); B.uv.push_back(u[k]); B.uv.push_back(v[k]); }
+}
 bool gDrawProf = false;
 static double gDP[12]; double gDPframe[12]; static long gDPn = 0, gDPtiles = 0, gDPinst = 0, gDPdef = 0; static uint64_t gDPv0 = 0, gDPd0 = 0;
 static const char* kDP[12] = {"pre draw", "begin+fondos", "eventos draw", "dibujo por defecto", "tiles", "particulas", "end+fondos delante",
@@ -845,19 +868,21 @@ void Game::draw() {
     static std::vector<Item> items;   // reutilizado entre frames (~450 elementos en sewer_11)
     items.clear();
     for (auto& p : insts) if (p->alive && p->active && p->visible) items.push_back({p->depth, 0, p.get(), p->createSerial});
-    // tiles agrupados por profundidad. El agrupado se reutiliza entre frames: solo se rehace si cambia la firma
-    // (cuantos hay, profundidades y visibilidad). Antes se reconstruia un std::map con ~1500 tiles en cada frame.
+    // tiles agrupados por profundidad. Se rehace solo si algo los cambia (gTileEpoch). Cada grupo va en bloques de hasta 32 tiles seguidos
+    // de la misma pagina, con su caja y sus vertices ya calculados: dibujar es saltar los bloques que no se ven y copiar el resto
+    // (room_city_3 de Sea Salt: ~20000 tiles repasados y ~1100 dibujados uno a uno, 8 ms por frame en la Vita).
     {
-        uint64_t sig = tiles.size() * 0x9E3779B97F4A7C15ull ^ (uint64_t)(uintptr_t)tiles.data();
-        for (auto& t : tiles) sig = (sig ^ ((uint64_t)(uint32_t)t.depth << 1 | (t.visible ? 1 : 0))) * 0x100000001B3ull;
-        if (sig != tileSig) {
-            tileSig = sig;
+        static uint64_t ep = 0; static const Tile* dat = nullptr; static size_t nt = 0;
+        if (ep != gTileEpoch || dat != tiles.data() || nt != tiles.size()) {
+            ep = gTileEpoch; dat = tiles.data(); nt = tiles.size();
             std::map<int, std::vector<int>, std::greater<int>> byDepth;
             for (size_t k = 0; k < tiles.size(); k++) if (tiles[k].visible) byDepth[tiles[k].depth].push_back((int)k);
             tileGroups.assign(byDepth.begin(), byDepth.end());
+            gTileBlo.assign(tileGroups.size(), {});
+            for (size_t q = 0; q < tileGroups.size(); q++) for (int k : tileGroups[q].second) tileBloque(*this, gTileBlo[q], tiles[k]);
         }
     }
-    for (auto& g : tileGroups) items.push_back({(double)g.first, 1, &g.second, 0});
+    for (size_t q = 0; q < tileGroups.size(); q++) items.push_back({(double)tileGroups[q].first, 1, &tileGroups[q].second, q});
     for (size_t k = 0; k < partSystems.size(); k++) { double dep; if (particleAutoDraw(k, dep)) items.push_back({dep, 2, (void*)(uintptr_t)k, 0}); }
     std::stable_sort(items.begin(), items.end(), [](const Item& a, const Item& b) { return a.depth > b.depth; });
     DP(10);
@@ -889,7 +914,15 @@ void Game::draw() {
                 else { drawInstanceDefault(i); DP(3); gDPdef++;
                     if (gdb) { std::snprintf(gdbB, sizeof gdbB, "defecto %s spr %d img %g x %g y %g", d.objects[i->obj].name.c_str(), i->sprite, (double)i->image_index, (double)i->x, (double)i->y); gpuDbgMark(gdbB); } }
             } else if (it.kind == 1) {
-                for (int k : *(std::vector<int>*)it.p) {
+                bool hecho = true;   // por bloques; si no se puede (HUD, grabacion), uno a uno como antes
+                if (gfx::hudGet().on) hecho = false;
+                else for (TileBlo& b : gTileBlo[it.order]) {
+                    if (cull && (b.r < cl || b.l > cr || b.b < ct || b.t > cb)) continue;
+                    const int n = (int)b.v.size() / 6; float iw, ih; gfx::Vert* o = gfx::quadsAbrir(b.tex, n, iw, ih); if (!o) continue;   // pagina aun sin cargar: como quad(), no se dibuja
+                    if (b.iw != iw || b.ih != ih) { for (size_t q = 0; q < b.v.size(); q++) { b.v[q].u = b.uv[q * 2] * iw; b.v[q].v = b.uv[q * 2 + 1] * ih; } b.iw = iw; b.ih = ih; }
+                    std::memcpy(o, b.v.data(), b.v.size() * sizeof(gfx::Vert)); gDPtiles += n;
+                }
+                if (!hecho) for (int k : *(std::vector<int>*)it.p) {
                     Tile* t = &tiles[k];
                     if (t->bg < 0 || t->bg >= (int)backgrounds.size()) continue;
                     // fuera de la vista: no se dibuja (no tiene efectos secundarios)

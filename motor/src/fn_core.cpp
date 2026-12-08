@@ -343,8 +343,8 @@ VS_FN(tile_layer_find) {
     }
     return best >= 0 ? Value((double)g.tiles[best].id) : Value(-1.0);
 }
-VS_FN(tile_layer_hide) { for (auto& t : g.tiles) if (t.depth == a[0].ival()) t.visible = false; return Value(); }
-VS_FN(tile_layer_show) { for (auto& t : g.tiles) if (t.depth == a[0].ival()) t.visible = true; return Value(); }
+VS_FN(tile_layer_hide) { for (auto& t : g.tiles) if (t.depth == a[0].ival()) t.visible = false; gTileEpoch++; return Value(); }
+VS_FN(tile_layer_show) { for (auto& t : g.tiles) if (t.depth == a[0].ival()) t.visible = true; gTileEpoch++; return Value(); }
 VS_FN(tile_layer_shift) {   // 31 veces por frame (fondos con paralaje): los tiles de cada profundidad, apuntados una vez por sala
     static std::unordered_map<int, std::vector<int>> capas; static uint64_t ep = 0; static size_t nt = 0;
     if (ep != gTileCapas || nt != g.tiles.size()) { ep = gTileCapas; nt = g.tiles.size(); capas.clear(); for (size_t k = 0; k < nt; k++) capas[g.tiles[k].depth].push_back((int)k); }
