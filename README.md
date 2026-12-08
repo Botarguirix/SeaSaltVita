@@ -109,7 +109,6 @@ La primera vez, algunos efectos tardan un poco en aparecer porque la consola los
 ## Derechos
 
 - **Sea Salt**, su nombre, su logotipo y todo su contenido son de sus dueños. Este proyecto no está afiliado a YCJY Games ni a Sony, ni cuenta con su respaldo.
-- **El arte de la LiveArea** (`motor/vita/arte` y `motor/vita/sce_sys`) es de Botarguirix, autor del port. No lo reutilices sin su permiso.
 - `motor/third_party` contiene `stb_image` y `stb_truetype`, de Sean Barrett.
 
 Si representas a los dueños del juego y quieres cambiar o retirar algo, abre un *issue*.
