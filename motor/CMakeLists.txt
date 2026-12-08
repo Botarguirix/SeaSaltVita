@@ -59,6 +59,13 @@ if(VITA)
         target_include_directories(vsvita PRIVATE ${AOT_DIR})
     endif()
     target_include_directories(vsvita PRIVATE src)
+    option(VS_PERFIL "Perfil por funcion del motor (perfil_vita.cpp); mas lento, solo para medir" OFF)
+    if(VS_PERFIL)
+        target_sources(vsvita PRIVATE src/perfil_vita.cpp)
+        set_source_files_properties(src/vm.cpp src/runtime.cpp src/fn_core.cpp src/fn_draw.cpp src/fn_audio.cpp src/particles.cpp src/gfx.cpp src/audio.cpp src/fn_momo.cpp src/fn_gms1.cpp src/fn_gms2.cpp src/atajos.cpp
+            PROPERTIES COMPILE_OPTIONS "-finstrument-functions;-finstrument-functions-exclude-file-list=value.h,varstore.h,intmap.h,runtime.h,sysmutex.h,include/c++,bits/")
+        set_source_files_properties(src/main_vita.cpp PROPERTIES COMPILE_DEFINITIONS VS_PERFIL)
+    endif()
     # el runtime registra las funciones con constructores estaticos: no descartar objetos
     target_compile_options(vsvita PRIVATE -O3 -Wall -Wno-unused-function -fno-fast-math -fno-exceptions -fno-unwind-tables -fno-asynchronous-unwind-tables)   # sin tablas de desenrollado: vita-elf-create (SDK 2026-08) se cae con mas de ~4958 entradas .ARM.exidx
     # vita-elf-create pone ~4 KB de datos suyos entre el codigo y los datos (alineados a 64 KB): si el codigo acaba justo antes de ese

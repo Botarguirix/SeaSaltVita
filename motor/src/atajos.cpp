@@ -7,6 +7,7 @@
 // 3. Enemigos corrientes (obj_peasant_*, obj_hound) a mas de 96 pixeles de la pantalla: sus Step, 1 de cada 4 frames.
 // 5. La hierba rompible mira si la pisan 1 de cada 4 frames, y solo en pantalla. La ceniza del fuego no mancha el suelo (cada mota cambiaba de superficie).
 // 4. obj_sound ajusta su volumen 1 de cada 3 frames. Tope de adornos a la vez (gotas de gusano, criaturas deshaciendose): se quita el mas viejo.
+// 6. Las llamas quietas (obj_fire) hacen su Step 1 de cada 3 frames; su tiempo de vida se cuenta igual y los choques siguen en todos.
 #include "runtime.h"
 #include <cmath>
 #include <cstdlib>
@@ -21,15 +22,15 @@ struct PasoUlt { int id = -1; double gx = 0, gy = 0, obj = 0; }; extern PasoUlt 
 
 namespace {
 struct Ant { float dx = 0, dy = 0; double gx = 0, gy = 0, obj = 0; bool ok = false; };
-std::unordered_map<int, Ant> gAnt; int gUrge = 0, gSala = -1, gPadre = -1, gMode = -1, gBudget = -1; std::vector<char> gLista;   // 1 criatura, 2 enemigo corriente, 4 sonido
+std::unordered_map<int, Ant> gAnt; int gUrge = 0, gSala = -1, gPadre = -1, gMode = -1, gBudget = -1, gLive = -1; std::vector<char> gLista;   // 1 criatura, 2 enemigo corriente, 4 sonido
 std::vector<std::pair<int, size_t>> gTope;
 bool sigue(const Instance* i) { if (i->path_index >= 0) return false; const Value* v = i->vars.get(gMode); return v && v->t == VT::Str && v->s->s == "follow"; }
 }
 // Scripts sustituidos por codigo propio (los originales, en gOrig)
 namespace {
 Game::AotFn gOrig[2] = {};
-Value rejillaUnaVez(Game& g, Ctx& c, Value* a, int n) {   // scr_update_grid: borra y vuelve a poner las paredes; repetirlo en el mismo frame da lo mismo
-    static int f = -1, s = -1; if (f == g.frame && s == g.room) return Value(); f = g.frame; s = g.room; return gOrig[0](g, c, a, n);
+Value rejillaUnaVez(Game& g, Ctx& c, Value* a, int n) {   // scr_update_grid: borra y vuelve a poner las paredes; las paredes casi no cambian: cada 15 frames
+    static int f = -1, s = -1; if (s == g.room && g.frame - f < 15 && g.frame >= f) return Value(); f = g.frame; s = g.room; return gOrig[0](g, c, a, n);
 }
 Value velocidadGrupo(Game& g, Ctx& c, Value* a, int n) {   // scr_controller_minion_walk_speed: la velocidad de la mas lenta, cada 8 frames o si cambia el grupo
     static int f = -100, s = -1; static size_t k = 0; const size_t m = g.instancesOf(gPadre).size(); if (s == g.room && k == m && g.frame - f < 8 && g.frame >= f) return Value(); f = g.frame; s = g.room; k = m; return gOrig[1](g, c, a, n);
@@ -59,10 +60,11 @@ void recortesFrame(Game& g) {   // al empezar cada paso
         for (size_t o = 0; o < g.d.objects.size(); o++) {
             const std::string& n = g.d.objects[o].name; if (n == "obj_minion") gPadre = (int)o;
             if (n.rfind("obj_peasant_", 0) == 0 || n == "obj_hound") gLista[o] = 2;
-            if (n == "obj_sound") gLista[o] = 4; if (n == "obj_farm_grass_breakable") gLista[o] = 8;
+            if (n == "obj_sound") gLista[o] = 4; if (n == "obj_farm_grass_breakable") gLista[o] = 8; if (n == "obj_fire") gLista[o] = 16;
+            for (auto& t : {std::make_pair("obj_ash_glow", 24), {"obj_smoke_cloud", 16}, {"obj_water_splat", 24}, {"obj_blood_splat", 30}, {"obj_flesh_particle", 24}, {"obj_cultist_projectile_decay", 16}}) if (n == t.first) gTope.push_back({(int)o, (size_t)t.second});
             if (n == "obj_worm_juice") gTope.push_back({(int)o, 30}); if (n == "obj_minion_ghost_decay") gTope.push_back({(int)o, 24});
         }
-        for (size_t k = 0; k < g.d.varNames.size(); k++) { if (g.d.varNames[k] == "mode") gMode = (int)k; if (g.d.varNames[k] == "BUDGET_MODE") gBudget = (int)k; }
+        for (size_t k = 0; k < g.d.varNames.size(); k++) { if (g.d.varNames[k] == "mode") gMode = (int)k; if (g.d.varNames[k] == "live_t") gLive = (int)k; if (g.d.varNames[k] == "BUDGET_MODE") gBudget = (int)k; }
     }
     if (!gOrig[0]) { cambia(g, "gml_Script_scr_update_grid", rejillaUnaVez, gOrig[0]); cambia(g, "gml_Script_scr_controller_minion_walk_speed", velocidadGrupo, gOrig[1]); cambia(g, "gml_Object_obj_ash_Draw_0", ceniza, gCeniza); }
     if (gUrge > 0) gUrge--;
@@ -78,6 +80,11 @@ bool recorteLejos(const Game& g, const Instance* i) {
 // Step de la instancia i: true si ya esta hecho
 bool recortePaso(Game& g, Instance* i) {
     if (gRecortes && i->obj >= 0 && gLista[i->obj] > 1) {
+        if (gLista[i->obj] == 16) {
+            if (!((g.frame + i->id) % 3) || i->speed != 0 || gLive < 0) return false;
+            Value* v = i->vars.get(gLive); if (!v || v->t != VT::Real || v->r < 2) return false;
+            v->r += 1; return true;
+        }
         if (gLista[i->obj] == 8) { const ViewState& v = g.views[0]; return ((g.frame + i->id) & 3) || i->x < v.xview - 32 || i->x > v.xview + v.wview + 32 || i->y < v.yview - 32 || i->y > v.yview + v.hview + 32; }
         return gLista[i->obj] == 4 ? (g.frame + i->id) % 3 != 0 : recorteLejos(g, i);
     }

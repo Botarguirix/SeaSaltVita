@@ -399,6 +399,9 @@ int main(int, char**) {
          (unsigned)(vglMemFree(VGL_MEM_VRAM) >> 20), (unsigned)(vglMemFree(VGL_MEM_RAM) >> 20),
          (unsigned)(vglMemFree(VGL_MEM_PHYCONT) >> 20), (unsigned)(vglMemFree(VGL_MEM_ALL) >> 20));
 
+#ifdef VS_PERFIL
+    { extern void perfilInicia(void*); perfilInicia((void*)&main); }
+#endif
     bootMark("init ok"); vs::probarShaders(game);
     logf("[arranque] game.vsd: lectura %.0f ms, analisis %.0f ms\n", vs::gVsdReadMs, vs::gVsdParseMs);
     if (vs::testFileExists(saveDir, "yycperfil")) {   // Momodora: perfilador de la logica traducida; un numero dentro = umbral de "evento lento" en us

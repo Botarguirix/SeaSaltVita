@@ -864,7 +864,7 @@ static void flushReal(const Vtx* base, size_t n);
 void flush() {
     if (gBatch.empty()) return;
     if (gDiscard) { gBatch.clear(); return; }
-    gPerf.verts += (long)gBatch.size(); double t0 = nowMs(); flushReal(gBatch.data(), gBatch.size()); gBatch.clear(); gPerf.flushMs += nowMs() - t0;
+    gPerf.verts += (long)gBatch.size(); flushReal(gBatch.data(), gBatch.size()); gBatch.clear();   // sin cronometro: mirar el reloj dos veces por lote costaba un 4 % del frame en la Vita
 }
 // base: vertices en memoria del cliente, o desplazamientos dentro del VBO enlazado (quadReplay en la Vita)
 static void flushReal(const Vtx* base, size_t n) {

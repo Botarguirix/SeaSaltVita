@@ -189,8 +189,10 @@ VS_FN(mp_grid_path) {   // por anchura desde el origen; primero en recto y luego
     // Recorte: muchas criaturas piden camino hasta el mismo sitio en el mismo frame (20 a la vez: 85 ms en la Vita). La busqueda se hace una
     // vez desde la meta y cada una la sigue desde su casilla: caminos igual de cortos, aunque pueden elegir otro lado al empatar.
     if (gRecortes) {
-        static std::vector<int> f, cf; static uint64_t ver = 0; static int rk = -1, met = -1; static bool dg = false; const int m = xg * H + yg;
-        if (ver != gRejVer || rk != a[0].ival() || met != m || dg != diag) {
+        static std::vector<int> f, cf; static uint64_t ver = 0; static int rk = -1, met = -1; static bool dg = false; static std::vector<int> base; const int m = xg * H + yg;
+        // la rejilla se borra y se rellena igual una y otra vez: lo que cuenta es si ha cambiado el contenido
+        if (ver != gRejVer && base == r->d) ver = gRejVer;
+        if (ver != gRejVer || rk != a[0].ival() || met != m || dg != diag) { base = r->d;
             ver = gRejVer; rk = a[0].ival(); met = m; dg = diag; f = r->d; cf.clear(); f[m] = 1; cf.push_back(m);
             for (size_t q = 0; q < cf.size(); q++) {
                 const int v = cf[q], x = v / H, y = v % H, k = f[v] + 1; auto paso = [&](int dx, int dy) { return en(x + dx, y + dy) && r->d[(x + dx) * H + y + dy] >= 0; };

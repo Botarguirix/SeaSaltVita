@@ -43,24 +43,20 @@ Lo marcado como hecho se ha visto en PC. En la consola (08-12) se han visto el t
    - Sin cambiar nada del juego (huellas e imagenes iguales): sonidos sin fopen de prueba, choques por medio pixel, mascaras de 32 bits, textos fuera de pantalla, choques con evento vacio (obj_minion contra obj_minion) y tiles por bloques.
    - Recortes (motor/src/atajos.cpp; `save/sinrecortes` los quita, `VS_RECORTES=1` los pone en PC): las criaturas que siguen al jugador piensan 1 de cada 2-3 frames (el doble si estan atascadas) y repiten el movimiento; esquivan hasta 90 grados; BUDGET_MODE, el modo economico de la version de Switch (sin niebla, menos fuego, sangre y particulas).
    - El robot juega la campana hasta room_woods_horseboss (60000 frames) con y sin recortes, con menos de 1 % de diferencia de tiempo y sin cierres. Falta que lo juegue una persona.
-   - Gira por todas las salas en la consola con 60 criaturas (antes de la ultima tanda): 159 medidas sin cierres, 26 a 58 fps o mas, 21 a 50-58 y 112 por debajo de 50. Repetir: `save/warp.txt` con la lista de salas.
+   - Gira por todas las salas en la consola con 60 criaturas (unos 4 s por sala, entrada incluida), sin cierres. Repetir: `save/warp.txt` con la lista de salas.
 
-   | Sala, 60 criaturas | fps en la gira | fps ahora |
+   | De 159 salas | Primera gira (con muestreo, que frena algo) | Ahora |
    |---|---|---|
-   | room_garden_2 | 25 | 32 |
-   | room_alchemist_traps | 24 | 32 |
-   | room_farm_2 | 27 | 35 |
-   | room_city_train | 25 | 36 |
-   | room_sewers_3 | 27 | 41 |
-   | room_city_5 | 28 | 45 |
-   | room_graveyard_6 | 30 | 45 |
-   | room_farm_witch_3 | 27 | 45 |
-   | room_harbour_6 | 34 | 50 |
+   | 58 fps o mas | 26 | 47 |
+   | 50-58 | 21 | 49 |
+   | Menos de 50 | 112 | 63 |
 
-   - Ultima tanda: rejilla de position_meeting que se rehacia con cualquier movimiento, sprites sin giro directos al lote, textos guardados, tiles en cuadros de 128 pixeles, adornos fuera de pantalla, un solo camino para todas las criaturas, y enemigos lejanos, hierba y sonidos con menos frecuencia.
+   - Las mas lentas ahora: room_garden_3 (32), room_city_3 y room_farm_witch_2 (34), room_city_train, room_arena_graveyard y room_city_6 (35). room_tutorial_1 tiene una pausa de 883 ms sin explicar.
+   - Perfil por funcion: `cmake -DVS_PERFIL=ON` y `python tools/perfil.py registro build/vita/vsvita sala`. Ya sale plano: scripts del juego 15-17 %, envio a la GPU 8-12 % y el resto por debajo del 5 %.
+   - Quitado gracias al perfil: cronometro en cada lote, caminos recalculados sin cambios, rejillas de objetos en movimiento y choques de objetos lejanos. Recortes nuevos: llamas quietas 1 de cada 3 frames y topes de humo, ceniza, sangre y salpicaduras.
    - Compilar el codigo nativo con -Os va un 10 % peor: descartado.
-   - El tope del juego: ninguno. Realista 30-80 criaturas; extremo, unas 200. Meta: 60 fps con 80.
-   - Siguiente: perfil de funciones del motor (gprof), dibujo de room_garden_2 (15 ms), jefes y probar a 500 MHz.
+   - El juego no tiene tope de criaturas. Realista 30-80; extremo, unas 200. Meta: 60 fps con 80.
+   - Siguiente: envio a la GPU (vitaGL con sus opciones rapidas), pausa de room_tutorial_1, jefes y probar a 500 MHz.
    - Estabilidad: fopen no es seguro entre hilos en este SDK (`__sfp_lock_acquire` vacio); arreglado con --wrap=__sfp en main_vita.cpp. Causo un cierre al arrancar. Las superficies que el juego no libera se quitan al cambiar de sala (momoSurfPurga): sin eso se cerraba tras unas 30 salas.
 3. Ver que los efectos de los shaders y las luces salen como en PC, sala por sala.
 4. Segun lo medido, decidir recortes visibles. Meta: 60 fps y juego completo.

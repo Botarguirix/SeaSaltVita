@@ -1420,7 +1420,13 @@ static void stepGridQuery(const StepGrid& G, double l, double t, double r, doubl
 const void* placeGridGet(Game& g, int target) {
     const auto& list = g.instancesOf(target);
     if (list.size() < 32) return nullptr;
-    return stepGridFor(g, target, list);
+    // objetos que se mueven sin parar (criaturas, gotas): rehacer la rejilla en cada consulta cuesta mas que mirarlos todos. Tras dos veces
+    // en un frame, ese objeto se recorre entero el resto del frame (mismo resultado)
+    static std::vector<std::pair<int, int>> rehechas; if ((int)rehechas.size() <= target) rehechas.resize(target + 1, {-1, 0});
+    auto& q = rehechas[target]; if (q.first != g.frame) q = {g.frame, 0};
+    for (auto& sg : gStepGrids) if (sg.target == target && stepGridValid(g, sg, target)) { sg.useTick = ++gStepTick; return &sg; }
+    if (q.second >= 2) return nullptr;
+    q.second++; return stepGridFor(g, target, list);
 }
 void placeGridQuery(const void* G, double l, double t, double r, double b, std::vector<int>& out) {
     stepGridQuery(*(const StepGrid*)G, l, t, r, b, 0, out);
@@ -1573,6 +1579,11 @@ void Game::step() {
                 }
             }
             // solo las instancias del objeto objetivo (antes se probaba contra TODAS las de la sala)
+            {   // lejos de todos (240 llamas contra un grupo de criaturas): sin copiar la lista. La rejilla abarca las cajas con 2 pixeles de mas
+                const auto& lo = instancesOf(target);
+                if (lo.size() >= 32) { StepGrid* G = stepGridFor(*this, target, lo); if (G->always.empty()) { double l, t, r, b; bbox(i, l, t, r, b);
+                    if (G->gw == 0 || r < G->ox || b < G->oy || l > G->ox + G->gw * StepGrid::kCell || t > G->oy + G->gh * StepGrid::kCell) continue; } }
+            }
             collTmp = instancesOf(target);
             double il, it, ir, ib; bool haveBB = false;
             // radio de i: solo cambia con sprite/mascara/escala, que suben gGeomEpoch (se recalcula entonces)
