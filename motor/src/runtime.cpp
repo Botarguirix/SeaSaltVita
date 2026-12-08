@@ -1,4 +1,5 @@
 #include "runtime.h"
+#include "audio.h"
 #include "yyc.h"
 #include "debugtour.h"
 #include "gfx.h"
@@ -1175,6 +1176,7 @@ void Game::gotoRoom(int r, bool first) {
         gpuDbgMark("fin de la sala anterior");
     }
     tB = tC = tD = profNow();
+    { static int ns = 0; if (++ns % 10 == 0) logf("[voces] %s | salas guardadas %d%c", audio::resumen().c_str(), (int)savedRooms.size(), 10); }
     logf("[room] %s -> %s (frame %d)\n", room >= 0 ? d.rooms[room].name.c_str() : "-", d.rooms[r].name.c_str(), frame);
     const Room& rm = d.rooms[r];
     if (gGms2 && first) gms2Glob(*this);

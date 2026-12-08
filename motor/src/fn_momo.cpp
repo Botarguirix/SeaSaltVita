@@ -571,6 +571,7 @@ void momoSurfPurga(Game& g) {
     for (auto& p : g.insts) una(p.get());
     for (auto& r : g.savedRooms) for (auto& p : r.second.insts) una(p.get());
     for (size_t k = 0; k < esSurf.size(); k++) if (esSurf[k]) if (const Value* v = g.globals.get((int)k)) mira((int)k, *v);
+    { void audioPurga(Game&, const std::unordered_set<int>&); audioPurga(g, vivas); }
     int n = 0, q = 0;
     for (size_t k = 0; k < gSurf.size(); k++) if (gSurf[k]) {
         if ((int)k != g.appSurface && k < gSurfDe.size() && gSurfDe[k] >= 0 && !vivas.count(gSurfDe[k]) && !usadas.count((int)k)) { gfx::surfaceFree(gSurf[k]); gSurf[k] = 0; n++; } else q++;

@@ -365,7 +365,7 @@ int main(int, char**) {
     sceTouchSetSamplingState(SCE_TOUCH_PORT_BACK, SCE_TOUCH_SAMPLING_STATE_START);
 
     std::string root = kRoot, dataDir = "app0:vsdata", gameDir = "app0:game", saveDir = root + "/save";
-    sceIoMkdir(root.c_str(), 0777); sceIoMkdir(saveDir.c_str(), 0777); vs::gRecortes = !vs::testFileExists(saveDir, "sinrecortes"); gfx::gShaderCacheDir = root + "/shcache"; sceIoMkdir(gfx::gShaderCacheDir.c_str(), 0777);
+    sceIoMkdir(root.c_str(), 0777); sceIoMkdir(saveDir.c_str(), 0777); vs::gRecortes = !vs::testFileExists(saveDir, "sinrecortes"); gfx::gSinRueda = vs::testFileExists(saveDir, "sinrueda"); gfx::gShaderCacheDir = root + "/shcache"; sceIoMkdir(gfx::gShaderCacheDir.c_str(), 0777);
     respaldarPartidas(saveDir);
 
     static Game game;
@@ -491,6 +491,8 @@ int main(int, char**) {
             }
             for (auto& w : warps)
                 if (w.delay >= 0 && game.d.rooms[game.room].name == w.from && game.frame - roomEnterFrame == w.delay) {
+                    // como el juego al reintentar: fuera el controlador de sonido (hay uno por capitulo y saltando entre capitulos se acumulaban)
+                    { auto it = game.d.objByName.find("obj_sound_controller"); if (it != game.d.objByName.end()) { std::vector<Instance*> q = game.instancesOf(it->second); for (Instance* sc : q) game.destroyInstance(sc, false); } audio::stopAll(); }
                     for (size_t r = 0; r < game.d.rooms.size(); r++) if (game.d.rooms[r].name == w.to) game.pendingRoom = (int)r;
                     w.delay = -1; if (w.x >= 0) w.posAt = 0;
                 }

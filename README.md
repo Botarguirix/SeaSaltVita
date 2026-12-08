@@ -44,17 +44,17 @@ Si encuentras un fallo, cuenta qué estabas haciendo, en qué sala y qué viste.
 
 En desarrollo. Arranca, muestra el título y el mapa, y se puede pelear. **Todavía no se ha jugado entero en la consola.**
 
-| Dónde | fps en la consola |
+Con 60 criaturas, de 150 salas medidas en la consola:
+
+| fps | Salas |
 |---|---|
-| Título y mapa | 60 |
-| Granja, 40 criaturas | 60 |
-| Granja, 80 criaturas | 58-60 |
-| Granja, 160 criaturas | 35-42 |
-| Ciudad, 80 criaturas | 31-40, con algún tirón |
+| 58 o más | 84 |
+| Entre 50 y 58 | 46 |
+| Entre 40 y 50 | 20 |
 
 Medido a 444 MHz con los recortes activados, en una consola con los plugins CapUnlocker y DMR. Sin ellos no se ha probado. Faltan por medir los jefes.
 
-**Recortes:** las criaturas que te siguen deciden su camino en uno de cada dos o tres fotogramas, y se usa el modo económico del propio juego (sin niebla, con menos fuego, sangre y partículas). Para quitarlos, crea un archivo vacío llamado `sinrecortes` en `ux0:data/seasalt/save`.
+**Recortes:** las criaturas que te siguen deciden su camino en uno de cada dos o tres fotogramas, los enemigos lejanos y las llamas quietas se actualizan menos, hay menos restos en el suelo y se usa el modo económico del propio juego (sin niebla, con menos fuego, sangre y partículas). Para quitarlos, crea un archivo vacío llamado `sinrecortes` en `ux0:data/seasalt/save`.
 
 Detalles y pendientes: [docs/ROADMAP.md](docs/ROADMAP.md).
 

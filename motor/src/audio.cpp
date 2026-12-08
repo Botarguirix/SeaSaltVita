@@ -190,6 +190,8 @@ static bool openOgg(Voice& v) {
 // mezcla crece sin limite. Se corta el efecto mas antiguo que no este en bucle. Con gMx tomado.
 static const int kMaxVoices = 64;
 static void capVoices() {
+    // la Vita deja abrir unos 64 archivos: con 40 ogg abiertos, fuera el mas antiguo que este en silencio
+    { int og = 0; for (auto& v : gVoices) og += !v->done && (v->ogg || v->opening); if (og >= 40) for (auto& v : gVoices) if (!v->done && v->ogg && !v->opening && v->gain == 0 && v->target == 0) { v->done = true; break; } }
     int n = 0; for (auto& v : gVoices) n += !v->done;
     if (n < kMaxVoices) return;
     for (auto& v : gVoices) if (!v->done && !v->loop && !v->opening) { v->done = true; break; }
@@ -244,6 +246,10 @@ void setGainTag(int tag, float g, int ms) {
 }
 void seek(int id, double s) { vs::SysLock lk(gMx); if (Voice* v = find(id)) v->ir = std::max(0.0, s); }
 double position(int id) { vs::SysLock lk(gMx); Voice* v = find(id); if (!v) return 0; if (v->ir >= 0) return v->ir; return v->ogg ? (double)v->t : v->pcm ? v->pos / v->pcm->rate : 0; }
+std::string resumen() {
+    vs::SysLock lk(gMx); int n = 0, og = 0, lo = 0, mu = 0; std::map<int, int> t; for (auto& v : gVoices) if (!v->done) { n++; og += v->ogg || v->opening; lo += v->loop; mu += v->gain == 0 && v->target == 0; if (v->loop) t[v->tag]++; }
+    std::string r = std::to_string(n) + " voces, " + std::to_string(og) + " ogg, " + std::to_string(lo) + " en bucle, " + std::to_string(mu) + " mudas |"; for (auto& q : t) r += " " + std::to_string(q.first) + "x" + std::to_string(q.second); return r;
+}
 float gain(int id) { vs::SysLock lk(gMx); Voice* v = find(id); return v ? v->gain : 0; }
 void setPitch(int id, float p) { vs::SysLock lk(gMx); if (Voice* v = find(id)) v->pitch = std::max(0.01f, p); }
 

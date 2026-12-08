@@ -860,11 +860,30 @@ static void gfxCheckBatch() {
     }
 }
 struct Etapa { int prog, loc, tex; }; static std::vector<Etapa> gEtapas;   // texture_set_stage
-static void flushReal(const Vtx* base, size_t n);
+static void flushReal(const Vtx* base, size_t n); bool gSinRueda = false;   // save/sinrueda: comparar
 void flush() {
     if (gBatch.empty()) return;
     if (gDiscard) { gBatch.clear(); return; }
-    gPerf.verts += (long)gBatch.size(); flushReal(gBatch.data(), gBatch.size()); gBatch.clear();   // sin cronometro: mirar el reloj dos veces por lote costaba un 4 % del frame en la Vita
+    gPerf.verts += (long)gBatch.size();
+#ifdef __vita__
+    // Con punteros del cliente, vitaGL copia el lote entero una vez por atributo (posicion, textura y color: tres veces). Se copia una vez a
+    // un buffer de la GPU: 5 en rueda, uno por frame (la GPU puede ir hasta 4 por detras). Con shader del juego o sin sitio, como antes.
+    if (gProg < 0 && !gSinRueda) {
+        static GLuint vb[5]; static uint8_t* mem[5]; static int cual = 0; static uint64_t fr = ~0ull; static size_t uso = 0; constexpr size_t kTam = 768 * 1024;
+        if (!vb[0]) {
+            glGenBuffers(5, vb);
+            for (int k = 0; k < 5; k++) { glBindBuffer(GL_ARRAY_BUFFER, vb[k]); glBufferData(GL_ARRAY_BUFFER, kTam, nullptr, GL_DYNAMIC_DRAW); mem[k] = (uint8_t*)glMapBufferRange(GL_ARRAY_BUFFER, 0, kTam, GL_MAP_WRITE_BIT); glUnmapBuffer(GL_ARRAY_BUFFER); if (!mem[k]) gSinRueda = true; }
+            glBindBuffer(GL_ARRAY_BUFFER, 0); gfxLog("[gfx] buffers de vertices en rueda: %d%c", (int)!gSinRueda, 10);
+        }
+        if (fr != gFrame) { fr = gFrame; cual = (cual + 1) % 5; uso = 0; }
+        const size_t tam = gBatch.size() * sizeof(Vtx);
+        if (!gSinRueda && uso + tam <= kTam) {
+            std::memcpy(mem[cual] + uso, gBatch.data(), tam); glBindBuffer(GL_ARRAY_BUFFER, vb[cual]);
+            flushReal((const Vtx*)uso, gBatch.size()); glBindBuffer(GL_ARRAY_BUFFER, 0); uso += tam; gBatch.clear(); return;
+        }
+    }
+#endif
+    flushReal(gBatch.data(), gBatch.size()); gBatch.clear();   // sin cronometro: mirar el reloj dos veces por lote costaba un 4 % del frame en la Vita
 }
 // base: vertices en memoria del cliente, o desplazamientos dentro del VBO enlazado (quadReplay en la Vita)
 static void flushReal(const Vtx* base, size_t n) {

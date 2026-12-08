@@ -1,6 +1,7 @@
 // Funciones audio_* de GMS1 sobre el mezclador propio.
 #include "runtime.h"
 #include "audio.h"
+#include <algorithm>
 #include <cstring>
 #include <dirent.h>
 #include <unordered_set>
@@ -32,8 +33,23 @@ static bool soundPath(Game& g, int snd, std::string& path, bool& ogg) {
     return false;
 }
 
+// Bucles que se quedan sin dueno al cambiar de sala: cada enemigo de Sea Salt toca sus pasos en bucle y solo los para al morir. Sin esto se
+// juntaban mas de 100, se acababan los archivos abiertos de la Vita y ya no sonaba nada (gira del 08-12). Los de los controladores de
+// sonido (musica, ambiente) siguen, pero solo el mas nuevo de cada uno y si no esta en silencio.
+struct Bucle { int voz, snd, de; bool musica, loop; }; static std::vector<Bucle> gBucles;
+void audioPurga(Game& g, const std::unordered_set<int>& vivas) {
+    int n = 0; std::unordered_set<int> ya; std::vector<Bucle> q;
+    for (size_t k = gBucles.size(); k-- > 0;) {
+        const Bucle& b = gBucles[k]; if (!audio::playing(b.voz)) continue;
+        const bool primera = ya.insert(b.snd).second;
+        if (!vivas.count(b.de) && (b.musica ? !primera || audio::gain(b.voz) <= 0 : b.loop)) { audio::stop(b.voz); n++; continue; }
+        q.push_back(b);
+    }
+    std::reverse(q.begin(), q.end()); gBucles.swap(q);
+    if (n) logf("[audio] %d bucles sin dueno parados, quedan %d%c", n, (int)gBucles.size(), 10);
+}
 static int gDetId = 1;
-static int playSnd(Game& g, int snd, bool loop, float gain) {
+static int playSnd(Game& g, int snd, bool loop, float gain, const Instance* de = nullptr) {
     if (g.det) return kInstBase + gDetId++;   // modo determinista: el audio no influye en la logica
     std::string path; bool ogg;
     if (!soundPath(g, snd, path, ogg)) { g.warnOnce("sonido invalido " + std::to_string(snd)); return -1; }
@@ -42,6 +58,7 @@ static int playSnd(Game& g, int snd, bool loop, float gain) {
     int v = audio::play(path, ogg, loop, gain * vol, 1.0f, snd);
     double ms = (Game::profNow() - t0) / 1000.0; g.audioMs += ms; g.audioCalls++;
     if (ms > 20 || g.perfVerbose) logf("[audio] play %.1f ms %s\n", ms, path.c_str());
+    if (v > 0 && (loop || ogg) && de && de->obj >= 0) { const std::string& n = g.d.objects[de->obj].name; gBucles.push_back({v, snd, de->id, n.find("sound_controller") != std::string::npos || n.find("menu") != std::string::npos || n.find("credits") != std::string::npos || n.find("map") != std::string::npos, loop}); }
     return v > 0 ? kInstBase + v : -1;
 }
 
@@ -73,7 +90,7 @@ void Game::audioInit() {
 }
 void Game::audioUpdate() {}
 
-VS_FN(audio_play_sound) { return Value((double)playSnd(g, a[0].ival(), a[2].truthy(), 1.0f)); }
+VS_FN(audio_play_sound) { return Value((double)playSnd(g, a[0].ival(), a[2].truthy(), 1.0f, c.self)); }
 VS_FN(sound_play) { return Value((double)playSnd(g, a[0].ival(), false, 1.0f)); }
 VS_FN(audio_play_sound_on) {
     int em = a[0].ival(); float gain = (em >= 0 && em < 64) ? gEmitter[em] : 1.0f;
