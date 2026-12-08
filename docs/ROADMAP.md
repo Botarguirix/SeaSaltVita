@@ -8,7 +8,7 @@ Lo marcado como hecho se ha visto en PC. En la consola (08-12) se han visto el t
 - Las 194 salas desde la numero 5 corren unos 600 pasos con 40 criaturas, moviendose y atacando, sin cerrarse ninguna. Las mas caras de logica: room_city_3, room_woods_flamehunter_road y room_city_4.
 - Codigo nativo: 4981 de 4982 scripts (la tabla de 40000 instrucciones de obj_..._id_list se interpreta: cierra el compilador de la Vita), con el mismo resultado que el interprete en la prueba de room_farm_1.
 - Ejercito de 160 criaturas en room_farm_1: de 20,8 a 4,5 ms de logica por paso en PC. Estados identicos.
-- Version de Vita compilada: build/vita/vsvita.vpk (7 MB, sin datos del juego).
+- Version de Vita compilada: build/vita/vsvita.vpk (7 MB, sin datos del juego, pero con su logica traducida: no compartir).
 - Campana con el robot (`VS_BOT=1`, salta paredes y sus criaturas no mueren): tutorial, puerto, bosque, granjas y ciudad hasta el alquimista, sin cierres. "Continuar" carga la partida guardada. No sustituye a jugar de verdad.
 - Arreglado: tras el primer jefe la sala no terminaba (los eventos Create se saltaban en salas con room_persistent puesto durante la partida).
 - Arreglado: numero + "240" es una suma (titulo de opciones del mapa); audio_sound_get_gain devuelve el volumen real.
@@ -58,4 +58,4 @@ Lo marcado como hecho se ha visto en PC. En la consola (08-12) se han visto el t
 - `VS_COLCHECK=1` compara cada choque con el metodo lento.
 - Consola: `save/ejercito` (numero por tipo) con `save/warp.txt` y `save/guion.txt` hace lo mismo que VS_EJERCITO. `save/shaderprueba` compila una lista de shaders al arrancar.
 - Caidas: `python tools/volcado.py volcado.psp2dmp build/vita/vsvita` dice en que funcion se cerro.
-- LiveArea: `python tools/livearea.py icono carga fondo`. Si el juego ya estaba instalado sin artes, la Vita solo cambia el icono: hay que borrarlo e instalarlo de nuevo. Pendiente.
+- LiveArea: `python tools/livearea.py` prepara los artes de motor/vita/arte. Si el juego ya estaba instalado sin artes, la Vita solo cambia el icono: hay que borrarlo e instalarlo de nuevo. Pendiente.

@@ -1,8 +1,8 @@
-"""Artes de la LiveArea en motor/vita/sce_sys_personal (fuera de git). Uso: livearea.py icono.png carga.png fondo.png   (128x128, 960x544, 960x544)"""
-import os, sys
+"""Artes de la LiveArea: de motor/vita/arte (icono 128x128, carga y fondo 960x544) a motor/vita/sce_sys. Uso: livearea.py   (desde la carpeta del proyecto)"""
+import os
 from PIL import Image
-d = 'motor/vita/sce_sys_personal/'; os.makedirs(d + 'livearea/contents', exist_ok=True)
-ico, car, fon = (Image.open(f).convert('RGB') for f in sys.argv[1:4])
+d = 'motor/vita/sce_sys/'; os.makedirs(d + 'livearea/contents', exist_ok=True)
+ico, car, fon = (Image.open('motor/vita/arte/%s.png' % f).convert('RGB') for f in ('icono', 'carga', 'fondo'))
 def guarda(i, t, n):   # la Vita pide PNG de 8 bits con paleta
     i = i if i.size == t else i.resize(t, Image.LANCZOS)
     v = sorted((p for p in i.getdata() if max(p) > 70), key=lambda p: min(p) - max(p))[:i.width * i.height // 100]   # el 1 % mas vivo (ojos verdes, logo) tiene 72 colores propios

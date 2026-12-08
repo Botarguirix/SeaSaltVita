@@ -3,7 +3,7 @@ work/
 /data/
 /decomp/
 /extracted/
-# Icono y LiveArea con arte del juego (tools/make_livearea_personal.py): solo el VPK personal
+# Artes que no deban publicarse (los del port estan en motor/vita/arte)
 motor/vita/sce_sys_personal/
 # Builds, paquetes y binarios
 build/
