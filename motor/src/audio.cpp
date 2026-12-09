@@ -29,11 +29,15 @@ struct Voice {
     float gain = 1, target = 1, gainStep = 0, pitch = 1;
     // memoria
     const Pcm* pcm = nullptr; double pos = 0;   // propiedad de gCache (no se libera mientras una voz lo use)
+    bool streaming = false;                     // voz de ogg (no cambia mientras un hilo reabre el archivo)
     bool pending = false;                       // wav aun cargandose en segundo plano (suena en silencio hasta entonces)
     bool opening = false;                       // ogg abriendose en el hilo cargador: no se libera hasta que acabe
     // streaming
     OggVorbis_File vf; bool ogg = false; int oggCh = 2, oggRate = 44100;
     std::vector<int16_t> buf; size_t bufPos = 0; double frac = 0;
+    // descompresion por adelantado en hilos aparte: el mezclador solo consume 'buf' y cambia a 'nbuf' cuando esta lista
+    std::vector<int16_t> nbuf; volatile int nstate = 0;   // 0 nada pedido, 1 en un hilo, 2 lista
+    volatile bool dec = false, nend = false;             // dec: un hilo la esta usando (no se libera); nend: fin del ogg sin bucle
     std::string path;
     volatile double ir = -1; volatile double t = 0;   // ir: segundo al que saltar (lo hace el mezclador); t: segundo actual (ogg)
 };
@@ -48,6 +52,8 @@ static const size_t kWavBudget = 16u * 1024 * 1024;
 static uint64_t gUseTick = 0;   // con gMx
 static int gNextId = 1;
 static float gMaster = 1;
+static volatile int gOggMezcla = 0;   // ogg descomprimidos en la ultima mezcla (para el registro)
+int oggMezclados() { return gOggMezcla; }
 
 void init() {}
 void setMasterGain(float g) { gMaster = g; }
@@ -140,6 +146,53 @@ static void* loaderThread(void*) {
     return nullptr;
 }
 
+// Descompresion de ogg: 2 hilos (nucleos 3 y 2 de la Vita). Un ogg cuesta ~5 ms por cada 23 ms de sonido en un nucleo a 444 MHz:
+// con 8 a la vez no cabia en el hilo de mezcla (registro del 09-12). Cada voz pide un trozo de ~190 ms por adelantado.
+static vs::SysMutex& decMx() { static vs::SysMutex m; return m; }
+static vs::SysSema& decSema() { static vs::SysSema s; return s; }
+static std::vector<Voice*> gDecQueue;   // con decMx
+static bool gDecStarted = false;        // solo lo toca el hilo de mezcla
+static const size_t kChunk = 8192;      // frames por trozo
+
+static void decodeJob(Voice& v) {
+    const bool reabrir = v.ir >= 0;   // salto de posicion
+    if (reabrir) { ov_clear(&v.vf); if (!openOgg(v)) { v.ogg = false; v.nend = true; v.nbuf.clear(); return; } }
+    v.nbuf.clear(); v.nbuf.reserve(kChunk * v.oggCh);
+    int16_t tmp[4096 * 2]; int reaperturas = 0;
+    while (v.nbuf.size() < kChunk * v.oggCh) {
+        int bs; long got = ov_read(&v.vf, (char*)tmp, (int)sizeof tmp, 0, 2, 1, &bs);
+        if (got > 0) { v.nbuf.insert(v.nbuf.end(), tmp, tmp + got / 2); continue; }
+        if (v.loop && reaperturas++ < 2) { ov_clear(&v.vf); if (openOgg(v)) continue; v.ogg = false; }
+        v.nend = true; break;
+    }
+}
+static void* decodeThread(void* arg) {
+#ifdef __vita__
+    if (arg) vs::pinThisThread(0x80000 /* nucleo 3 */, 0x20000); else vs::pinThisThread(0x40000 /* nucleo 2 */, 0x20000);
+#endif
+    for (;;) {
+        decSema().wait();
+        Voice* v;
+        { vs::SysLock lk(decMx()); if (gDecQueue.empty()) continue; v = gDecQueue.front(); gDecQueue.erase(gDecQueue.begin()); }
+        decodeJob(*v);
+        v->nstate = 2; v->dec = false;
+    }
+    return nullptr;
+}
+static void pedirDecodificar(Voice& v) {   // desde el hilo de mezcla
+    if (!gDecStarted) {
+        gDecStarted = true; decSema();
+        for (int i = 0; i < 2; i++) {
+            pthread_attr_t at; pthread_attr_init(&at); pthread_attr_setstacksize(&at, 192 * 1024);
+            pthread_t th; if (pthread_create(&th, &at, decodeThread, (void*)(intptr_t)(i == 0)) == 0) pthread_detach(th);
+            pthread_attr_destroy(&at);
+        }
+    }
+    v.nstate = 1; v.dec = true;
+    { vs::SysLock lk(decMx()); gDecQueue.push_back(&v); }
+    decSema().post();
+}
+
 // con gMx tomado: devuelve el pcm si ya esta, o encola la carga (true en 'queued')
 // con loadMx tomado
 static bool startLoader() {
@@ -199,7 +252,7 @@ static void capVoices() {
 
 int play(const std::string& path, bool isOgg, bool loop, float gain, float pitch, int tag) {
     auto v = std::make_unique<Voice>();
-    v->loop = loop; v->gain = v->target = gain; v->pitch = pitch; v->tag = tag; v->path = path;
+    v->streaming = isOgg; v->loop = loop; v->gain = v->target = gain; v->pitch = pitch; v->tag = tag; v->path = path;
     // ogg: abrirlo (leer cabeceras de la tarjeta, 20-60 ms en la Vita) en el hilo cargador; suena en cuanto este
     if (isOgg) {
         bool started; { vs::SysLock lk(loadMx()); started = startLoader(); }
@@ -294,11 +347,14 @@ float lengthSeconds(const std::string& path, bool isOgg) {
 // lee un frame (L,R) de una voz; false si termino
 static bool nextFrame(Voice& v, float& l, float& r) {
     if (v.pending) { l = r = 0; return true; }   // esperando al cargador
-    if (v.ir >= 0) {
-        if (!v.ogg) { v.pos = v.ir * v.pcm->rate; v.ir = -1; }
-        else { ov_clear(&v.vf); v.ogg = false; v.buf.clear(); v.bufPos = 0; if (!openOgg(v)) return false; }
+    if (v.ir >= 0 && !v.streaming) { if (v.pcm) v.pos = v.ir * v.pcm->rate; v.ir = -1; }
+    if (v.ir >= 0) {   // salto en un ogg: se tira lo preparado y un hilo reabre en la nueva posicion
+        if (v.dec) { l = r = 0; return true; }
+        v.buf.clear(); v.bufPos = 0; v.nstate = 0; v.nend = false; v.frac = 0;
+        pedirDecodificar(v); l = r = 0; return true;
     }
-    if (!v.ogg) {
+    if (!v.streaming) {
+        if (!v.pcm) return false;
         const Pcm& p = *v.pcm; size_t n = p.frames();
         if (n == 0) return false;
         if (v.pos >= n) { if (!v.loop) return false; v.pos = std::fmod(v.pos, (double)n); }
@@ -309,14 +365,17 @@ static bool nextFrame(Voice& v, float& l, float& r) {
     }
     // ogg: buffer decodificado + avance fraccional
     while (v.bufPos + v.oggCh > v.buf.size()) {
-        v.buf.resize(4096 * v.oggCh);
-        int bs; long got = ov_read(&v.vf, (char*)v.buf.data(), (int)(v.buf.size() * 2), 0, 2, 1, &bs);
-        if (got <= 0) {
-            if (v.loop) { ov_clear(&v.vf); v.ogg = false; if (openOgg(v)) { v.buf.clear(); v.bufPos = 0; continue; } }
-            return false;
+        if (v.nstate == 2) {
+            v.buf.swap(v.nbuf); v.bufPos = 0; v.nstate = 0;
+            if (v.buf.empty()) { if (v.nend) return false; continue; }
         }
-        v.buf.resize(got / 2); v.bufPos = 0;
+        if (v.nstate == 0) {
+            if (v.nend) return false;
+            pedirDecodificar(v);   // el siguiente trozo, mientras suena este
+        }
+        if (v.nstate != 2) { l = r = 0; return true; }   // aun no esta: silencio solo en esta voz
     }
+    if (v.nstate == 0 && !v.nend && v.bufPos * 2 >= v.buf.size()) pedirDecodificar(v);   // pasada la mitad: pedir ya el siguiente
     if (v.oggCh == 1) { l = r = v.buf[v.bufPos] / 32768.f; } else { l = v.buf[v.bufPos] / 32768.f; r = v.buf[v.bufPos + 1] / 32768.f; }
     v.t = v.t + v.pitch / kRate; v.frac += (double)v.oggRate / kRate * v.pitch;
     while (v.frac >= 1.0) { v.frac -= 1.0; v.bufPos += v.oggCh; if (v.bufPos + v.oggCh > v.buf.size()) break; }
@@ -335,6 +394,32 @@ void mix(int16_t* out, int frames) {
         snap.clear();
         for (auto& vp : gVoices) if (!vp->done && !vp->pending && !vp->paused) snap.push_back(vp.get());
     }
+#ifdef __vita__
+    // Recorte: descomprimir 14-19 ogg a la vez no daba tiempo y todo el sonido se entrecortaba (registro del 08-12). De los ogg en bucle
+    // solo se descomprimen los que se oyen: los mas fuertes, 2 del mismo sonido y 6 en total. El resto espera callado donde estaba.
+    {
+        static std::vector<Voice*> bucles; bucles.clear();
+        size_t k = 0;
+        for (Voice* v : snap) if (v->ogg && v->loop) bucles.push_back(v); else snap[k++] = v;
+        snap.resize(k);
+        std::sort(bucles.begin(), bucles.end(), [](const Voice* a, const Voice* b) { const float x = std::max(a->gain, a->target), y = std::max(b->gain, b->target); return x != y ? x > y : a->id > b->id; });
+        int total = 0;
+        for (size_t i = 0; i < bucles.size() && total < 6; i++) {
+            Voice* v = bucles[i];
+            if (v->gain <= 0 && v->target <= 0) break;
+            int iguales = 0; for (size_t j = k; j < snap.size(); j++) iguales += snap[j]->tag == v->tag;
+            if (iguales < 2) { snap.push_back(v); total++; }
+        }
+        // red de seguridad: 8 ogg en total. De los que no se repiten sobran los mas flojos y nuevos (la musica, mas antigua, se queda)
+        bucles.clear(); size_t m = 0;
+        for (size_t i = 0; i < k; i++) if (snap[i]->ogg) bucles.push_back(snap[i]); else snap[m++] = snap[i];
+        for (size_t i = k; i < snap.size(); i++) snap[m++] = snap[i];
+        snap.resize(m);
+        std::sort(bucles.begin(), bucles.end(), [](const Voice* a, const Voice* b) { const float x = std::max(a->gain, a->target), y = std::max(b->gain, b->target); return x != y ? x > y : a->id < b->id; });
+        for (size_t i = 0; i < bucles.size(); i++) if ((int)i < 8 - total) snap.push_back(bucles[i]); else bucles[i]->done = true;
+    }
+#endif
+    { int n = 0; for (Voice* v : snap) n += v->ogg; gOggMezcla = n; }
     for (Voice* vp : snap) {
         Voice& v = *vp;
         for (int i = 0; i < frames; i++) {
@@ -349,7 +434,7 @@ void mix(int16_t* out, int frames) {
     {                                                   // en la tarjeta bloqueaba audio_is_playing en el hilo principal: tirones de 40-60 ms)
         vs::SysLock lk(gMx);
         for (auto it = gVoices.begin(); it != gVoices.end();) {
-            if ((*it)->done && !(*it)->opening) { fin.push_back(std::move(*it)); it = gVoices.erase(it); } else ++it;
+            if ((*it)->done && !(*it)->opening && !(*it)->dec) { fin.push_back(std::move(*it)); it = gVoices.erase(it); } else ++it;
         }
     }
     for (auto& v : fin) if (v->ogg) ov_clear(&v->vf);

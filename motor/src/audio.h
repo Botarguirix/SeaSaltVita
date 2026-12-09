@@ -27,5 +27,6 @@ void pause(int voice, int tag, bool on);   // voice < 0: todas las del sonido
 bool paused(int voice, int tag);
 void setGainTag(int tag, float g, int ms);
 std::string resumen();   // voces vivas, para el registro
+int oggMezclados();      // ogg descomprimidos en la ultima mezcla
 
 } // namespace audio

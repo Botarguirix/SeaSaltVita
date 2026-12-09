@@ -98,8 +98,22 @@ template <class F> bool eachTargetNear(Game& g, double target, Ctx& c, double l,
 }
 } // namespace
 
+// pruebas (PC): VS_POSMSTAT=1 anota, cada 1000 frames, las llamadas de position_meeting por objetivo (tamano de la lista y si usa la rejilla)
+static long gPosN[1024], gPosLista[1024], gPosHit[1024], gPosRej[1024];
+static void posmDump(Game& g) {
+    for (int k = 0; k < 1024; k++) if (gPosN[k]) { logf("[posm] f%d objetivo %s: %ld llamadas, lista %.1f, rejilla %.0f%%, choca %.0f%%%c", g.frame, k < (int)g.d.objects.size() ? g.d.objects[k].name.c_str() : "otro",
+        gPosN[k], (double)gPosLista[k] / gPosN[k], 100.0 * gPosRej[k] / gPosN[k], 100.0 * gPosHit[k] / gPosN[k], 10); gPosN[k] = gPosLista[k] = gPosHit[k] = gPosRej[k] = 0; }
+}
 VS_FN(position_meeting) {
     double px = a[0].num(), py = a[1].num();
+    static const bool st = std::getenv("VS_POSMSTAT") != nullptr;
+    if (st) {
+        int t = a[2].ival(), k = t >= 0 && t < (int)g.d.objects.size() && t < 1023 ? t : 1023; bool rej = t >= 0 && t < 100000 && t < (int)g.isA.size() && g.instancesOf(t).size() >= 32;
+        bool hit = eachTargetNear(g, a[2].num(), c, px, py, px, py, [&](Instance* i) { return g.pointInInstance(i, px, py); });
+        gPosN[k]++; gPosHit[k] += hit; gPosRej[k] += rej; if (k < 1023) gPosLista[k] += (long)g.instancesOf(t).size();
+        static int lf = -1; if (g.frame % 1000 == 0 && lf != g.frame) { lf = g.frame; posmDump(g); }
+        return Value(hit ? 1.0 : 0.0);
+    }
     return Value(eachTargetNear(g, a[2].num(), c, px, py, px, py, [&](Instance* i) { return g.pointInInstance(i, px, py); }) ? 1.0 : 0.0);
 }
 VS_FN(collision_rectangle) {

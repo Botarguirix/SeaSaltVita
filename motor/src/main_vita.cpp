@@ -48,15 +48,51 @@ using namespace vs;
 static constexpr const char* kRoot = "ux0:data/seasalt";
 static volatile bool gAudioRun = false;
 
+// El sonido se mezcla por adelantado en un hilo (descomprimir ogg y reabrir bucles lee de la tarjeta) y otro solo lo entrega:
+// antes iba todo junto y cualquier retraso de mas de 23 ms se oia. Cuesta unos 90 ms de retardo.
+static const int kGrain = 1024, kBloques = 5;   // 4 por delante del que esta sonando
+static int16_t gSon[kBloques][kGrain * 2];
+static SceUID gSonLibre = -1, gSonListo = -1;
+static volatile unsigned gMezclaMaxUs = 0, gMezclaLentas = 0;
+
+static volatile unsigned gMezclaSumaUs = 0;
+
+static int mixThread(SceSize, void*) {
+    vs::pinThisThread(0x80000 /* nucleo 3, CapUnlocker */, 0x20000 /* nucleo 1 */);
+    for (int w = 0;; w = (w + 1) % kBloques) {
+        sceKernelWaitSema(gSonLibre, 1, nullptr);
+        if (!gAudioRun) break;
+        const uint64_t t0 = sceKernelGetProcessTimeWide();
+        audio::mix(gSon[w], kGrain);
+        const unsigned us = (unsigned)(sceKernelGetProcessTimeWide() - t0);
+        gMezclaSumaUs += us; if (us > gMezclaMaxUs) gMezclaMaxUs = us;
+        if (us > kGrain * 1000000ull / audio::kRate) gMezclaLentas++;
+        sceKernelSignalSema(gSonListo, 1);
+    }
+    return 0;
+}
+
 static int audioThread(SceSize, void*) {
-    const int grain = 1024;
+    const int grain = kGrain;
     int port = sceAudioOutOpenPort(SCE_AUDIO_OUT_PORT_TYPE_BGM, grain, audio::kRate, SCE_AUDIO_OUT_MODE_STEREO);
     if (port < 0) return 0;
     int vol[2] = {SCE_AUDIO_VOLUME_0DB, SCE_AUDIO_VOLUME_0DB};
     sceAudioOutSetVolume(port, (SceAudioOutChannelFlag)(SCE_AUDIO_VOLUME_FLAG_L_CH | SCE_AUDIO_VOLUME_FLAG_R_CH), vol);
-    static int16_t buf[2][grain * 2];
-    int which = 0;
-    while (gAudioRun) { audio::mix(buf[which], grain); sceAudioOutOutput(port, buf[which]); which ^= 1; }
+    unsigned cortes = 0, dichos = 0, lentas = 0, n = 0; bool antes = false;
+    for (int r = 0; gAudioRun; r = (r + 1) % kBloques) {
+        // sin bloque preparado = corte (el primero no cuenta)
+        if (sceKernelPollSema(gSonListo, 1) < 0) { if (antes) cortes++; sceKernelWaitSema(gSonListo, 1, nullptr); }
+        if (!gAudioRun) break;
+        sceAudioOutOutput(port, gSon[r]);   // al volver, el bloque anterior ya ha sonado y se puede reusar
+        if (antes) sceKernelSignalSema(gSonLibre, 1);
+        antes = true;
+        if (++n >= 430) {   // cada 10 s
+            const unsigned media = gMezclaSumaUs / n; gMezclaSumaUs = 0; n = 0;
+            vs::logf("[sonido] cortes %u (nuevos %u), mezclas lentas %u (nuevas %u), la peor %u ms, media %u ms, %d ogg mezclados | %s\n",
+                     cortes, cortes - dichos, gMezclaLentas, gMezclaLentas - lentas, gMezclaMaxUs / 1000, media / 1000, audio::oggMezclados(), audio::resumen().c_str());
+            dichos = cortes; lentas = gMezclaLentas; gMezclaMaxUs = 0;
+        }
+    }
     sceAudioOutOutput(port, nullptr);
     sceAudioOutReleasePort(port);
     return 0;
@@ -259,7 +295,7 @@ static void samplerDump(vs::Game& g) {
 }
 
 static bool gDrawSkip = true;
-namespace vs { extern bool gMomoDraw; void probarShaders(Game& g); extern bool gRecortes; }
+namespace vs { extern bool gMomoDraw; void probarShaders(Game& g); void calentarShaders(Game& g); extern bool gRecortes; }
 long gDiscardFrames = 0;   // frames sin dibujar (se informan en [perf])
 
 // Fuente alternativa del menu de MODS: la fuente latina del sistema de la Vita (scePvf), en negrita. Se lee de la
@@ -415,7 +451,13 @@ int main(int, char**) {
     { if (vs::testFileExists(saveDir, "profdibujo")) vs::gDrawProf = true; }
     gAudioRun = true;
     // audio en el nucleo 1 (la mezcla no debe competir con la logica del nucleo 0)
-    SceUID th = sceKernelCreateThread("vs_audio", audioThread, 0x10000100, 0x10000, 0, SCE_KERNEL_CPU_MASK_USER_1, nullptr);
+    // la entrega con mas prioridad que la mezcla (numero menor): solo copia y debe llegar siempre
+    gSonLibre = sceKernelCreateSema("vs_son_libre", 0, kBloques, kBloques + 1, nullptr);
+    gSonListo = sceKernelCreateSema("vs_son_listo", 0, 0, kBloques + 1, nullptr);
+    SceUID mz = sceKernelCreateThread("vs_mezcla", mixThread, 0x10000100, 0x10000, 0, SCE_KERNEL_CPU_MASK_USER_1, nullptr);
+    if (mz >= 0) sceKernelStartThread(mz, 0, nullptr);
+    SceUID th = sceKernelCreateThread("vs_audio", audioThread, 0x10000100 - 16, 0x10000, 0, SCE_KERNEL_CPU_MASK_USER_1, nullptr);
+    if (th < 0) th = sceKernelCreateThread("vs_audio", audioThread, 0x10000100, 0x10000, 0, SCE_KERNEL_CPU_MASK_USER_1, nullptr);
     if (th >= 0) sceKernelStartThread(th, 0, nullptr);
 
     vs::logf("[gfx] escenas por frame de las superficies: %d%c", fboScenes, 10);
@@ -552,6 +594,7 @@ int main(int, char**) {
             gSampPhase = 1;
             game.step();
         }
+        if (game.frame > 30 && !cheatPause) vs::calentarShaders(game);   // un shader por frame, en el menu
         uint64_t t1 = sceKernelGetProcessTimeWide();
         gfx::setScreen(960, 540, gWinW, gWinH, 2);
         gSampPhase = 2;
@@ -624,6 +667,8 @@ int main(int, char**) {
         }
     }
     gAudioRun = false;
+    sceKernelSignalSema(gSonLibre, 1); sceKernelSignalSema(gSonListo, 1);   // despertar a los dos
+    sceKernelWaitThreadEnd(mz, nullptr, nullptr);
     sceKernelWaitThreadEnd(th, nullptr, nullptr);
     bgio::flush();
     sceKernelExitProcess(0);

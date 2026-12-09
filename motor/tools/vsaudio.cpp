@@ -43,6 +43,18 @@ int main(int argc, char** argv) {
                 if (len < 44 || p + 4 + len > b.size() || std::memcmp(w, "RIFF", 4)) continue;
                 int ch = 0, rate = 0, bits = 0; const uint8_t* d = nullptr; size_t dl = 0;
                 for (size_t c = 12; c + 8 <= len;) { uint32_t sz; std::memcpy(&sz, w + c + 4, 4); if (!std::memcmp(w + c, "fmt ", 4)) { uint16_t x; std::memcpy(&x, w + c + 10, 2); ch = x; std::memcpy(&rate, w + c + 12, 4); std::memcpy(&x, w + c + 22, 2); bits = x; } else if (!std::memcmp(w + c, "data", 4)) { d = w + c + 8; dl = std::min<size_t>(sz, len - c - 8); break; } c += 8 + sz + (sz & 1); }
+                // efectos de hasta 14 s: wav a media frecuencia. Descomprimir muchos ogg a la vez cortaba el sonido en la Vita
+                if (len > lim && d && bits == 16 && ch >= 1 && ch <= 2 && rate > 0 && dl / 2 / ch <= (size_t)rate * 14) {
+                    const int paso = rate >= 32000 ? 2 : 1; const int16_t* m = (const int16_t*)d; const size_t fr = dl / 2 / ch / paso;
+                    std::vector<int16_t> r(fr * ch);
+                    for (size_t i = 0; i < fr; i++) for (int h = 0; h < ch; h++) { int x = 0; for (int j = 0; j < paso; j++) x += m[(i * paso + j) * ch + h]; r[i * ch + h] = (int16_t)(x / paso); }
+                    const uint32_t bytes = (uint32_t)(r.size() * 2), hz = rate / paso, porSeg = hz * ch * 2, riff = bytes + 36, tam = 16;
+                    const uint16_t pcm = 1, canales = (uint16_t)ch, bloque = (uint16_t)(ch * 2), prof = 16;
+                    FILE* s = std::fopen((base + ".wav").c_str(), "wb"); if (!s) { mal++; continue; }
+                    auto pon = [&](const void* p2, size_t n2) { std::fwrite(p2, 1, n2, s); };
+                    pon("RIFF", 4); pon(&riff, 4); pon("WAVEfmt ", 8); pon(&tam, 4); pon(&pcm, 2); pon(&canales, 2); pon(&hz, 4); pon(&porSeg, 4); pon(&bloque, 2); pon(&prof, 2); pon("data", 4); pon(&bytes, 4);
+                    if (std::fwrite(r.data(), 1, bytes, s) != bytes) mal++; std::fclose(s); std::remove((base + ".ogg").c_str()); nw++; continue;
+                }
                 if (len > lim && d && bits == 16 && ch) { if (ogg(base + ".ogg", (const int16_t*)d, dl / 2 / ch, ch, rate, q)) { std::remove((base + ".wav").c_str()); no++; } else mal++; continue; }
                 FILE* s = std::fopen((base + ".wav").c_str(), "wb"); if (!s || std::fwrite(w, 1, len, s) != len) mal++; if (s) std::fclose(s); nw++;
             }

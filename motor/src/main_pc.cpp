@@ -1,6 +1,6 @@
 // Plataforma PC (pruebas): SDL2 + OpenGL 2.1 compat. Ventana 960x544 (= Vita) por defecto.
 #include "runtime.h"
-namespace vs { void guionMando(Game& g, const std::string& dir); void botPaso(Game& g); }   // fn_gms1.cpp
+namespace vs { void guionMando(Game& g, const std::string& dir); void botPaso(Game& g); void calentarShaders(Game& g); }   // fn_gms1.cpp
 #include "yyc.h"
 #include "bgio.h"
 #ifdef VS_OPSTATS
@@ -317,6 +317,7 @@ int main(int argc, char** argv) {
             Uint64 s0 = SDL_GetPerformanceCounter();
             int roomBefore = game.room;
             game.step();
+            { static const bool cal = std::getenv("VS_CALENTAR") != nullptr; if (cal && game.frame > 30) vs::calentarShaders(game); }   // prueba: como en la Vita
             if (slowThr > 0) vs::watchFrame(game, (SDL_GetPerformanceCounter() - s0) * 1000.0 / freq, slowThr);
             if (game.prof && game.room != roomBefore) game.profDump(); // perfil aislado del frame de cambio de room
             { static int df = std::getenv("VS_DUMPYY") ? std::atoi(std::getenv("VS_DUMPYY")) : -1; if (game.frame == df) vs::yycDumpState(df); }

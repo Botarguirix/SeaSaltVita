@@ -676,6 +676,13 @@ static int cargaShader(Game& g, int k) {
 void probarShaders(Game& g) { if (FILE* f = std::fopen((g.saveDir + "/shaderprueba").c_str(), "r")) { int k; while (std::fscanf(f, "%d", &k) == 1) cargaShader(g, k); std::fclose(f); logf("[shader] fin de la prueba\n"); } }
 static int shProg(Game& g, const Value& v) { int k = v.ival(); if (k < 0 || k >= 64) return -1; if (!gShHecho[k]) { gShHecho[k] = true; gShProg[k] = cargaShader(g, k); } return gShProg[k]; }
 int shProgDe(Game& g, const Value& v) { return shProg(g, v); }
+// Calienta los shaders de uno en uno al arrancar (menu): la primera vez que se usaba cada uno se compilaba en pleno juego (sangre, barra de
+// jefe, explosiones: tirones de 70-115 ms en la Vita, 15 ms en PC; registros del 08-12). No cambia nada del juego, solo cuando se compila.
+void calentarShaders(Game& g) {
+    static int k = 0; if (k >= 64) return;
+    if (!gShHecho[k]) { gShHecho[k] = true; gShProg[k] = cargaShader(g, k); }
+    if (++k >= 64) logf("[shader] todos calentados%c", 10);
+}
 VS_FN(shader_set) { gfx::shaderSet(shProg(g, a[0])); return Value(); }
 VS_FN(shader_reset) { gfx::shaderSet(-1); return Value(); }
 // ruta rapida de yyc.cpp: lo mismo que shader_get_uniform sin vector de argumentos
