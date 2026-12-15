@@ -683,7 +683,13 @@ void calentarShaders(Game& g) {
     if (!gShHecho[k]) { gShHecho[k] = true; gShProg[k] = cargaShader(g, k); }
     if (++k >= 64) logf("[shader] todos calentados%c", 10);
 }
-VS_FN(shader_set) { gfx::shaderSet(shProg(g, a[0])); return Value(); }
+// pruebas (PC): VS_SHLOG=1 cuenta shader_set por shader y sala, cada 600 frames (que shaders se usan de verdad)
+static long gShN[64]; static std::string gShWho[64];
+VS_FN(shader_set) {
+    static const bool st = std::getenv("VS_SHLOG") != nullptr;
+    if (st) { int k = a[0].ival(); if (k >= 0 && k < 64) { gShN[k]++; if (c.self && c.self->obj >= 0) gShWho[k] = g.d.objects[c.self->obj].name; } static int lf = 0;
+        if (g.frame - lf >= 600) { lf = g.frame; std::string s; for (int q = 0; q < 64; q++) if (gShN[q]) { s += " " + std::to_string(q) + "x" + std::to_string(gShN[q] / 600.0).substr(0, 4) + "(" + gShWho[q] + ")"; gShN[q] = 0; } logf("[shlog] f%d %s: shader_set/frame:%s%c", g.frame, g.d.rooms[g.room].name.c_str(), s.c_str(), 10); } }
+    gfx::shaderSet(shProg(g, a[0])); return Value(); }
 VS_FN(shader_reset) { gfx::shaderSet(-1); return Value(); }
 // ruta rapida de yyc.cpp: lo mismo que shader_get_uniform sin vector de argumentos
 double momoShaderGetUniform(Game& g, const Value& sh, const std::string& name) { return (double)gfx::shaderUniform(shProg(g, sh), name); }

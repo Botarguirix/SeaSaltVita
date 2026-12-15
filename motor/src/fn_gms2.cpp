@@ -189,18 +189,21 @@ VS_FN(mp_grid_path) {   // por anchura desde el origen; primero en recto y luego
     // Recorte: muchas criaturas piden camino hasta el mismo sitio en el mismo frame (20 a la vez: 85 ms en la Vita). La busqueda se hace una
     // vez desde la meta y cada una la sigue desde su casilla: caminos igual de cortos, aunque pueden elegir otro lado al empatar.
     if (gRecortes) {
-        static std::vector<int> f, cf; static uint64_t ver = 0; static int rk = -1, met = -1; static bool dg = false; static std::vector<int> base; const int m = xg * H + yg;
+        static std::vector<int> f, cf; static size_t qi = 0; static uint64_t ver = 0; static int rk = -1, met = -1; static bool dg = false; static std::vector<int> base; const int m = xg * H + yg;
+        static const bool completa = std::getenv("VS_BFSCOMPLETO") != nullptr;   // como antes: toda la rejilla de una vez
         // la rejilla se borra y se rellena igual una y otra vez: lo que cuenta es si ha cambiado el contenido
         if (ver != gRejVer && base == r->d) ver = gRejVer;
         if (ver != gRejVer || rk != a[0].ival() || met != m || dg != diag) { base = r->d;
-            ver = gRejVer; rk = a[0].ival(); met = m; dg = diag; f = r->d; cf.clear(); f[m] = 1; cf.push_back(m);
-            for (size_t q = 0; q < cf.size(); q++) {
-                const int v = cf[q], x = v / H, y = v % H, k = f[v] + 1; auto paso = [&](int dx, int dy) { return en(x + dx, y + dy) && r->d[(x + dx) * H + y + dy] >= 0; };
-                auto pon = [&](int dx, int dy) { int& w = f[(x + dx) * H + y + dy]; if (w == 0) { w = k; cf.push_back((x + dx) * H + y + dy); } };
-                const bool f4 = paso(-1, 0), f6 = paso(1, 0), f8 = paso(0, -1), f2 = paso(0, 1);
-                if (f4) pon(-1, 0); if (f6) pon(1, 0); if (f8) pon(0, -1); if (f2) pon(0, 1);
-                if (diag) { if (f4 && f2 && paso(-1, 1)) pon(-1, 1); if (f6 && f2 && paso(1, 1)) pon(1, 1); if (f4 && f8 && paso(-1, -1)) pon(-1, -1); if (f6 && f8 && paso(1, -1)) pon(1, -1); }
-            }
+            ver = gRejVer; rk = a[0].ival(); met = m; dg = diag; f = r->d; cf.clear(); f[m] = 1; cf.push_back(m); qi = 0;
+        }
+        // La busqueda desde la meta avanza solo hasta etiquetar la casilla de quien pregunta y sigue donde se quedo si otra esta mas lejos: las
+        // etiquetas salen en orden de distancia, asi que las de las casillas ya etiquetadas son las mismas que con la rejilla entera
+        while (qi < cf.size() && (completa || f[xs * H + ys] == 0)) {
+            const int v = cf[qi++], x = v / H, y = v % H, k = f[v] + 1; auto paso = [&](int dx, int dy) { return en(x + dx, y + dy) && r->d[(x + dx) * H + y + dy] >= 0; };
+            auto pon = [&](int dx, int dy) { int& w = f[(x + dx) * H + y + dy]; if (w == 0) { w = k; cf.push_back((x + dx) * H + y + dy); } };
+            const bool f4 = paso(-1, 0), f6 = paso(1, 0), f8 = paso(0, -1), f2 = paso(0, 1);
+            if (f4) pon(-1, 0); if (f6) pon(1, 0); if (f8) pon(0, -1); if (f2) pon(0, 1);
+            if (diag) { if (f4 && f2 && paso(-1, 1)) pon(-1, 1); if (f6 && f2 && paso(1, 1)) pon(1, 1); if (f4 && f8 && paso(-1, -1)) pon(-1, -1); if (f6 && f8 && paso(1, -1)) pon(1, -1); }
         }
         int x = xs, y = ys; if (f[x * H + y] <= 0) return Value(0.0);
         p->px.clear(); p->py.clear(); p->ps.clear(); p->closed = false; p->smooth = false;
