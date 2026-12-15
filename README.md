@@ -16,14 +16,15 @@ De tu instalación salen todos los archivos: `data.win`, los `audiogroup*.dat` y
 
 - No uses este port con copias descargadas o prestadas. No se da ayuda con ellas.
 - No pidas ni compartas los archivos del juego, ni los originales ni los convertidos.
-- **No compartas ningún VPK ya compilado.** El personal lleva los datos del juego. El otro, aunque no lleve datos, contiene la lógica del juego traducida a código de la Vita.
+- **Solo se puede compartir el VPK público** (solo el motor, ver más abajo). **No compartas tu VPK personal**: lleva los datos del juego o, aunque no los lleve, contiene la lógica del juego traducida a código de la Vita.
 - No lo vendas ni cobres por instalarlo.
 
 | Se puede compartir | No se puede compartir |
 |---|---|
 | El enlace a este repositorio | `data.win`, la música y cualquier archivo del juego |
-| El código de este repositorio | Las carpetas `work/` y `build/` |
-| Capturas, vídeos y resultados de tus pruebas | Cualquier `.vpk` o `eboot.bin` compilado |
+| El código de este repositorio | Las carpetas `work/` y `build/` y lo que sale de `tools/convertir.py` |
+| El VPK **público** (solo el motor, sin nada del juego) | Tu VPK **personal**, ni cualquier `eboot.bin` con código traducido |
+| Capturas, vídeos y resultados de tus pruebas | Los datos convertidos (`vsdata`, `game`) |
 
 Si te gusta Sea Salt, apoya a quienes lo hicieron: **YCJY Games**.
 
@@ -64,7 +65,27 @@ Detalles y pendientes: [docs/ROADMAP.md](docs/ROADMAP.md).
 - Una PS Vita con homebrew y `libshacccg.suprx` en `ur0:data`. Probado en el firmware 3.65.
 - Para compilar en Windows: [VitaSDK](https://vitasdk.org) con vitaGL, MSYS2 (UCRT64) con CMake, Ninja, SDL2, zlib y libvorbis, y Python 3.
 
-## Cómo se prepara
+## Forma rápida: VPK público + tus datos
+
+El **VPK público** lleva solo el motor: ni datos, ni código del juego traducido, ni los atajos de rendimiento. El juego se interpreta desde los datos que conviertes tú, en tu PC, a partir de **tu copia original** de Steam (la versión exacta con la que se hizo el port; se comprueba por hash).
+
+1. Compra e instala Sea Salt en tu PC.
+2. Compila las herramientas de PC una vez (ver más abajo: `cmake -S motor -B build/pc -G Ninja` y `cmake --build build/pc`).
+3. Convierte tus datos. Deja todo en `work/para_la_vita/` con un `LEEME.txt`:
+
+   ```
+   python tools/convertir.py "<juego>"
+   ```
+
+4. Instala el VPK público en tu Vita con VitaShell. Si lo compilas tú: `cmake -S motor -B build/vita_publico -G Ninja -DCMAKE_TOOLCHAIN_FILE=<vitasdk>/share/vita.toolchain.cmake -DVS_PUBLICO=ON` y luego `cmake --build build/vita_publico`; sale `build/vita_publico/vsvita.vpk`.
+5. Copia a la consola, dentro de `ux0:data/seasalt/`, las carpetas `vsdata` y `game` de `work/para_la_vita/` (unos 300 MB).
+6. Abre el juego.
+
+**Va más lento que la versión con código nativo**: sin ese código ni los atajos, el juego se interpreta. Medido en una Vita a 444 MHz, con 40 criaturas peleando a la vez va a 19-30 fps (con código nativo, a 60). Con pocas criaturas va mejor. Si quieres más velocidad para ti, haz tu versión personal (abajo); no la compartas.
+
+Qué lleva el VPK público: el motor y el arte de la LiveArea (hecho para este port). Dentro del motor quedan unos 25 identificadores sueltos del juego (nombres de objetos y de scripts del menú) usados para ajustes de compatibilidad, y nada de su lógica ni de sus datos.
+
+## Versión personal, con código nativo (solo para ti)
 
 Desde la carpeta del proyecto. Cambia `<juego>` por la carpeta donde tienes instalado Sea Salt.
 

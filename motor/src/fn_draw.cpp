@@ -871,7 +871,13 @@ static const char* kDP[12] = {"pre draw", "begin+fondos", "eventos draw", "dibuj
                               "superficie+post draw", "gui", "fin de frame (envio)", "orden de elementos", "otros"};
 bool gpuDbgActive(); void gpuDbgMark(const char* what);   // runtime.cpp (save/gpudebug)
 static int gGuiDbg() { extern int gGuiW; return gGuiW; }
+// diagnostico (save/dibujo_sin, palabras: tiles defecto eventos part gui): partes del dibujo que no se ejecutan, para ver cuanto cuesta cada una
+static struct DibSin { bool leido = false, tiles = false, defecto = false, eventos = false, part = false, gui = false; } gDibSin;
 void Game::draw() {
+    if (!gDibSin.leido) { gDibSin.leido = true;
+        if (FILE* f = std::fopen((saveDir + "/dibujo_sin").c_str(), "r")) { char w[32];
+            while (std::fscanf(f, "%31s", w) == 1) { const std::string s = w; gDibSin.tiles |= s == "tiles"; gDibSin.defecto |= s == "defecto"; gDibSin.eventos |= s == "eventos"; gDibSin.part |= s == "part"; gDibSin.gui |= s == "gui"; }
+            std::fclose(f); logf("[prueba] dibujo sin: tiles %d defecto %d eventos %d part %d gui %d%c", (int)gDibSin.tiles, (int)gDibSin.defecto, (int)gDibSin.eventos, (int)gDibSin.part, (int)gDibSin.gui, 10); } }
     const bool gdb = gpuDbgActive();
     char gdbB[160];
     if (gdb) gpuDbgMark("inicio del dibujo (trabajo previo)");
@@ -967,10 +973,11 @@ void Game::draw() {
                 Instance* i = (Instance*)it.p;
                 if (!i->alive || !i->active || !i->visible) continue;
                 if (drawEventsEnabled && adornoFuera(*this, i)) continue;
-                if (drawEventsEnabled && findEvent(i->obj, EV_DRAW, 0).code >= 0) { fireEvent(i, EV_DRAW, 0); DP(2); gDPinst++; }
-                else { drawInstanceDefault(i); DP(3); gDPdef++;
+                if (drawEventsEnabled && findEvent(i->obj, EV_DRAW, 0).code >= 0) { if (!gDibSin.eventos) fireEvent(i, EV_DRAW, 0); DP(2); gDPinst++; }
+                else { if (!gDibSin.defecto) drawInstanceDefault(i); DP(3); gDPdef++;
                     if (gdb) { std::snprintf(gdbB, sizeof gdbB, "defecto %s spr %d img %g x %g y %g", d.objects[i->obj].name.c_str(), i->sprite, (double)i->image_index, (double)i->x, (double)i->y); gpuDbgMark(gdbB); } }
             } else if (it.kind == 1) {
+                if (gDibSin.tiles) continue;
                 bool hecho = true;   // por bloques; si no se puede (HUD, grabacion), uno a uno como antes
                 if (gfx::hudGet().on) hecho = false;
                 else for (TileBlo& b : gTileBlo[it.order]) {
@@ -995,6 +1002,7 @@ void Game::draw() {
                 if (gdb) { std::snprintf(gdbB, sizeof gdbB, "tiles profundidad %g (%d)", it.depth, (int)((std::vector<int>*)it.p)->size()); gpuDbgMark(gdbB); }
                 DP(4);
             } else {
+                if (gDibSin.part) continue;
                 drawParticleSystem((size_t)(uintptr_t)it.p);
                 if (gdb) gpuDbgMark("particulas");
                 DP(5);
@@ -1035,7 +1043,7 @@ void Game::draw() {
         fireAll(77);   // Post Draw (pantalla)
         DP(7);
         { extern int gGuiW, gGuiH; gfx::setCamera(0, 0, gGuiW > 0 ? gGuiW : gWinW, gGuiH > 0 ? gGuiH : gWinH, 0, 0, gWinW, gWinH, 0); }
-        fireAll(74); fireAll(64); fireAll(75);   // Draw GUI Begin / Draw GUI / Draw GUI End
+        if (!gDibSin.gui) { fireAll(74); fireAll(64); fireAll(75); }   // Draw GUI Begin / Draw GUI / Draw GUI End
         DP(8);
     }
     if (gOverlayHook) gOverlayHook(*this);

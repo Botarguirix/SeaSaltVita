@@ -8,6 +8,12 @@ if(NOT CMAKE_BUILD_TYPE)
 endif()
 
 # Codigo nativo (AOT) generado con vsaot a partir de TU game.vsd: build/aot_gen. Opcional; sin el, todo se interpreta.
+# Build PUBLICO (VPK que se puede compartir): solo el motor. Sin codigo traducido del juego (VS_AOT=OFF) y sin los atajos que reescriben
+# eventos del juego (src/atajos.cpp): todo se interpreta desde los datos que cada persona convierte de su copia original.
+option(VS_PUBLICO "Build publico: sin codigo traducido ni atajos del juego" OFF)
+if(VS_PUBLICO)
+    set(VS_AOT OFF CACHE BOOL "" FORCE)
+endif()
 option(VS_AOT "Compilar los scripts del juego a codigo nativo (build/aot_gen)" ON)
 set(VS_AOT_DIR "${CMAKE_SOURCE_DIR}/../build/aot_gen" CACHE PATH "Carpeta con el codigo AOT generado por vsaot")
 set(AOT_DIR ${VS_AOT_DIR})
@@ -33,7 +39,12 @@ set(CORE_SRC
     src/fn_core.cpp src/fn_draw.cpp src/fn_audio.cpp src/particles.cpp
     src/gfx.cpp src/audio.cpp src/bgio.cpp
     src/convert.cpp src/convert_vsd.cpp src/stbimpl.cpp src/debugtour.cpp src/lang.cpp src/bossrush.cpp src/logros.cpp src/vaot.cpp
-    src/yyc_nulo.cpp src/fn_momo.cpp src/fn_gms1.cpp src/fn_gms2.cpp src/atajos.cpp)
+    src/yyc_nulo.cpp src/fn_momo.cpp src/fn_gms1.cpp src/fn_gms2.cpp)
+if(VS_PUBLICO)
+    list(APPEND CORE_SRC src/atajos_vacio.cpp)
+else()
+    list(APPEND CORE_SRC src/atajos.cpp)
+endif()
 
 # vsdinfo: herramienta de volcado (sin dependencias)
 if(NOT VITA)
@@ -65,6 +76,9 @@ if(VITA)
         set_source_files_properties(src/vm.cpp src/runtime.cpp src/fn_core.cpp src/fn_draw.cpp src/fn_audio.cpp src/particles.cpp src/gfx.cpp src/audio.cpp src/fn_momo.cpp src/fn_gms1.cpp src/fn_gms2.cpp src/atajos.cpp
             PROPERTIES COMPILE_OPTIONS "-finstrument-functions;-finstrument-functions-exclude-file-list=value.h,varstore.h,intmap.h,runtime.h,sysmutex.h,include/c++,bits/")
         set_source_files_properties(src/main_vita.cpp PROPERTIES COMPILE_DEFINITIONS VS_PERFIL)
+    endif()
+    if(VS_PUBLICO)
+        target_compile_definitions(vsvita PRIVATE VS_PUBLICO)
     endif()
     # el runtime registra las funciones con constructores estaticos: no descartar objetos
     target_compile_options(vsvita PRIVATE -O3 -Wall -Wno-unused-function -fno-fast-math -fno-exceptions -fno-unwind-tables -fno-asynchronous-unwind-tables)   # sin tablas de desenrollado: vita-elf-create (SDK 2026-08) se cae con mas de ~4958 entradas .ARM.exidx

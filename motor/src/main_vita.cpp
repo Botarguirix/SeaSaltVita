@@ -401,8 +401,18 @@ int main(int, char**) {
     sceTouchSetSamplingState(SCE_TOUCH_PORT_BACK, SCE_TOUCH_SAMPLING_STATE_START);
 
     std::string root = kRoot, dataDir = "app0:vsdata", gameDir = "app0:game", saveDir = root + "/save";
-    sceIoMkdir(root.c_str(), 0777); sceIoMkdir(saveDir.c_str(), 0777); vs::gRecortes = !vs::testFileExists(saveDir, "sinrecortes"); gfx::gSinRueda = vs::testFileExists(saveDir, "sinrueda"); gfx::gShaderCacheDir = root + "/shcache"; sceIoMkdir(gfx::gShaderCacheDir.c_str(), 0777);
+    sceIoMkdir(root.c_str(), 0777); sceIoMkdir(saveDir.c_str(), 0777); 
+#ifndef VS_PUBLICO   // el build publico no lleva los recortes del juego
+    vs::gRecortes = !vs::testFileExists(saveDir, "sinrecortes");
+#endif
+ gfx::gSinRueda = vs::testFileExists(saveDir, "sinrueda"); gfx::gShaderCacheDir = root + "/shcache"; sceIoMkdir(gfx::gShaderCacheDir.c_str(), 0777);
     respaldarPartidas(saveDir);
+    // VPK publico (sin datos del juego): los datos que cada persona convierte en su PC desde su copia original van en
+    // ux0:data/seasalt/vsdata y ux0:data/seasalt/game. Si el VPK los lleva dentro (VPK personal), se usan esos; save/datos_ux0 fuerza los de ux0.
+    {
+        FILE* f = std::fopen((dataDir + "/game.vsd").c_str(), "rb"); const bool dentro = f != nullptr; if (f) std::fclose(f);
+        if (!dentro || vs::testFileExists(saveDir, "datos_ux0")) { dataDir = root + "/vsdata"; gameDir = root + "/game"; vs::logf("[arranque] datos del juego en %s%c", dataDir.c_str(), 10); }
+    }
 
     static Game game;
     std::string err;
@@ -413,7 +423,7 @@ int main(int, char**) {
         vs::gVsdClock = []() { return sceKernelGetProcessTimeWide() / 1000.0; };
         bootMark("leyendo game.vsd");
         if (!tmp.load(dataDir + "/game.vsd", err)) {
-            showError("No se encuentran los datos del juego.\n\nCopia vsdata (preparado en el PC) a\nux0:data/seasalt/vsdata/\n\n(" + err + ")");
+            showError("No se encuentran los datos del juego.\n\nConviertelos en tu PC con tu copia original\n(tools/convertir.py) y copia las carpetas\nvsdata y game a ux0:data/seasalt/\n\n(" + err + ")");
             sceKernelExitProcess(0); return 0;
         }
         // texturas DXT (.vdx): ~190 MB todas; el resto de la memoria de vitaGL queda para buffers
@@ -644,7 +654,13 @@ int main(int, char**) {
         discardNext = !noDraw && !discard && (t2 - t0) > 15500;
         gfx::perf().swapMs += (sceKernelGetProcessTimeWide() - t2) / 1000.0;   // espera a la GPU / vsync
         game.perfFrame((t1 - t0) / 1000.0, (t2 - t1) / 1000.0);
-        { uint64_t tf = sceKernelGetProcessTimeWide(); vs::debugTourAfterFrame(game, (t1 - t0) / 1000.0, (t2 - t1) / 1000.0, (tf - prevFrameT) / 1000.0); prevFrameT = tf; }
+        { uint64_t tf = sceKernelGetProcessTimeWide(); vs::debugTourAfterFrame(game, (t1 - t0) / 1000.0, (t2 - t1) / 1000.0, (tf - prevFrameT) / 1000.0);
+            {   // ritmo: cuantos frames duran cada tramo (ms) y el peor, cada 5 s (para ver si se pierde el vsync en unos pocos frames)
+                static unsigned bin[6] = {}, peor = 0, nf = 0; static uint64_t ini = 0; const unsigned us = (unsigned)(tf - prevFrameT), ms10 = us / 100;
+                bin[ms10 <= 175 ? 0 : ms10 <= 200 ? 1 : ms10 <= 250 ? 2 : ms10 <= 340 ? 3 : ms10 <= 700 ? 4 : 5]++; if (us > peor) peor = us; nf++; if (!ini) ini = tf;
+                if (tf - ini >= 5000000) { vs::logf("[ritmo] %s: %u frames en %.1f s | <=17,5 ms %u | 17,5-20 %u | 20-25 %u | 25-34 %u | 34-70 %u | >70 %u | peor %.1f ms%c", game.d.rooms[game.room].name.c_str(), nf, (tf - ini) / 1e6, bin[0], bin[1], bin[2], bin[3], bin[4], bin[5], peor / 1000.0, 10);
+                    for (unsigned& b : bin) b = 0; peor = 0; nf = 0; ini = tf; } }
+            prevFrameT = tf; }
         if (game.prof) { game.profPhase[11] += (double)(t2 - t1); if (game.profFrames >= 120) game.profDump(); }
 
         {   // primeros frames presentados: cuanto tarda en verse el juego tras el logo
