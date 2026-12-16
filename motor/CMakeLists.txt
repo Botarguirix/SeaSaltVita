@@ -103,13 +103,28 @@ if(VITA)
     if(EXISTS ${SCE_ART}/controles.png AND EXISTS ${SCE_ART}/controles_txt.png)   # ficha de controles del menu del juego (960x544)
         set(FICHA FILE ${SCE_ART}/controles.png controles.png FILE ${SCE_ART}/controles_txt.png controles_txt.png)
     endif()
+    # Fuentes libres (SIL OFL 1.1) del menu MODS, con sus avisos de copyright: fuentes/NOMBRE.ttf y fuentes/licencias/
+    file(GLOB FUENTES_TTF ${CMAKE_SOURCE_DIR}/vita/fuentes/*.ttf)
+    file(GLOB FUENTES_OFL ${CMAKE_SOURCE_DIR}/vita/fuentes/licencias/*.txt)
+    set(FUENTES_FILES)
+    foreach(f ${FUENTES_TTF})
+        get_filename_component(n ${f} NAME)
+        list(APPEND FUENTES_FILES FILE ${f} fuentes/${n})
+    endforeach()
+    foreach(f ${FUENTES_OFL})
+        get_filename_component(n ${f} NAME)
+        list(APPEND FUENTES_FILES FILE ${f} fuentes/licencias/${n})
+    endforeach()
+    if(EXISTS ${CMAKE_SOURCE_DIR}/vita/fuentes/LICENCIAS.md)
+        list(APPEND FUENTES_FILES FILE ${CMAKE_SOURCE_DIR}/vita/fuentes/LICENCIAS.md fuentes/LICENCIAS.md)
+    endif()
     if(EXISTS ${SCE_ART}/icon0.png)
         vita_create_vpk(vsvita.vpk ${VITA_TITLEID} eboot.bin VERSION ${VITA_VERSION} NAME ${VITA_APP_NAME}
             FILE ${SCE_ART}/icon0.png sce_sys/icon0.png
             FILE ${SCE_ART}/pic0.png sce_sys/pic0.png
             FILE ${SCE_ART}/livearea/contents/bg.png sce_sys/livearea/contents/bg.png
             FILE ${SCE_ART}/livearea/contents/startup.png sce_sys/livearea/contents/startup.png
-            FILE ${CMAKE_SOURCE_DIR}/vita/sce_sys/livearea/contents/template.xml sce_sys/livearea/contents/template.xml ${FICHA})
+            FILE ${CMAKE_SOURCE_DIR}/vita/sce_sys/livearea/contents/template.xml sce_sys/livearea/contents/template.xml ${FICHA} ${FUENTES_FILES})
     else()
         vita_create_vpk(vsvita.vpk ${VITA_TITLEID} eboot.bin VERSION ${VITA_VERSION} NAME ${VITA_APP_NAME})
     endif()

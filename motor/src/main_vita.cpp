@@ -432,6 +432,7 @@ int main(int, char**) {
         gWinW = 960; gWinH = 540;
     }
     SceIoStat st;
+    vs::gFuentesDirs = {root + "/fuentes", "app0:fuentes"};   // .ttf propias y las 15 libres del VPK (menu MODS > Fuente)
     vs::gLangDirs = {root + "/lang", "app0:lang"};   // traduccion: ux0:data/valdis/lang (para probar) o la del VPK
     { SceIoStat sst; if (sceIoGetstat((saveDir + "/sinatajos").c_str(), &sst) >= 0) vs::gYycSinAtajos = true; }   // atajos nativos desactivados (comparar)
     if (vs::testFileExists(saveDir, "sincachefog")) setenv("VS_SINCACHEFOG", "1", 1);   // comparar: barreras de jefe sin repetir los quads grabados
@@ -595,7 +596,7 @@ int main(int, char**) {
         if (b & SCE_CTRL_UP) cb |= 1; if (b & SCE_CTRL_DOWN) cb |= 2; if (b & SCE_CTRL_LEFT) cb |= 4; if (b & SCE_CTRL_RIGHT) cb |= 8;
         if (b & SCE_CTRL_CROSS) cb |= 16; if (b & SCE_CTRL_CIRCLE) cb |= 32; if (b & SCE_CTRL_SELECT) cb |= 64;
         if (b & SCE_CTRL_LTRIGGER) cb |= 128; if (b & SCE_CTRL_RTRIGGER) cb |= 256;
-        bool cheatPause = false;
+        const bool cheatPause = vs::cheatsInput(game, cb);   // menu MODS / TRUCOS abierto: el juego se pausa y no recibe el mando
         uint64_t t0 = sceKernelGetProcessTimeWide();
         if (!cheatPause) {
             vs::keysApplyPad(game); vs::guionMando(game, saveDir);

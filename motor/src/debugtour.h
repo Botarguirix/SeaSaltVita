@@ -2,6 +2,7 @@
 #pragma once
 #include <cstdint>
 #include <string>
+#include <vector>
 
 namespace vs {
 class Game;
@@ -31,6 +32,9 @@ struct ModsCfg {
     int hud = 50;    // tamano del HUD en % (9.4): 100 original, 50 por defecto (pedido del usuario: al menos 50 % mas pequeno)
 };
 extern ModsCfg gMods;
+int letraTotal();                 // fuentes del menu MODS: original, 4 del sistema y las .ttf encontradas (fn_draw.cpp)
+std::string letraNombre(int k);
+extern std::vector<std::string> gFuentesDirs;   // carpetas con .ttf (las pone cada plataforma)
 bool fichaControles(int tipo);   // el juego va a dibujar su ficha de teclado o mando: true = la sustituye la de la Vita (controles.png)
 void fichaIconos(int tipo);
 void momoLogrosAbrir();   // pantalla de logros (pestana de la pausa)

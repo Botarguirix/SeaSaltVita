@@ -20,12 +20,11 @@ namespace vs { void geomTouchObj(int obj); extern uint64_t gGeomEpoch; extern bo
 #include <string>
 #include <sys/stat.h>
 
-namespace vs { extern int gWinW, gWinH; extern std::vector<std::string> gLangDirs; }
+namespace vs { extern int gWinW, gWinH; extern std::vector<std::string> gLangDirs, gFuentesDirs; }
 
 // Fuente alternativa del menu de MODS en PC (solo para probar): una TTF de Windows con stb_truetype. En la Vita se usa
-// la fuente del sistema de la consola (main_vita.cpp); ningun archivo de fuente va en el VPK ni en el repositorio.
-#define STB_TRUETYPE_IMPLEMENTATION
-#include "../third_party/stb_truetype.h"
+// la fuente del sistema de la consola (main_vita.cpp). Las TTF libres del menu MODS estan en motor/vita/fuentes (fn_draw.cpp).
+#include "../third_party/stb_truetype.h"   // la implementacion esta en stbimpl.cpp
 namespace vs {
 extern bool (*gFontOpen)(float px, float& ascent, float& lineH);
 extern int gAltStyle;
@@ -208,6 +207,7 @@ int main(int argc, char** argv) {
         gWinW = 960; gWinH = 540;   // el juego dibuja a 480x270: escala 2
     }
     if (detSeed >= 0) { game.det = true; game.detSeed = (uint32_t)detSeed; }
+    vs::gFuentesDirs = {saveDir + "/../fuentes", "motor/vita/fuentes"};   // .ttf propias o las 15 libres del repo (menu MODS > Fuente)
     vs::gLangDirs = {saveDir + "/../lang", "lang"};   // traduccion: junto a las partidas o en la carpeta lang del repo
     game.in.gpConnected = SDL_NumJoysticks() > 0 || std::getenv("VS_FAKEPAD");   // el juego mira si hay mando solo al arrancar
     if (!game.init(dataDir, gameDir, saveDir, err)) { std::printf("error: %s\n", err.c_str()); return 1; }
@@ -292,6 +292,7 @@ int main(int argc, char** argv) {
                     if (p0 >= 0) for (auto& e : ev) { int r = gf - p0; if (r == e[0]) game.in.phys[e[1]] = true; else if (r == e[0] + e[2]) game.in.phys[e[1]] = false; }
                 }
             }
+            bool cheatPause = false;
             {   // menus TRUCOS/MODS (o VS_CHEATSEQ="iter:bits,..." para pruebas con capturas; mismos bits que en la Vita)
                 static long cheatIter = 0; static std::vector<std::pair<long, uint32_t>> seq; static bool seqRead = false;
                 if (!seqRead) { seqRead = true; if (const char* e = std::getenv("VS_CHEATSEQ")) { long it; unsigned bt; int n;
@@ -304,12 +305,14 @@ int main(int argc, char** argv) {
                       (ks[SDL_SCANCODE_RIGHT] ? 8u : 0u) | (ks[SDL_SCANCODE_RETURN] ? 16u : 0u) | (ks[SDL_SCANCODE_ESCAPE] ? 32u : 0u);
                 for (auto& [it, bt] : seq) if (it == cheatIter) cb |= bt;
                 cheatIter++;
+                cheatPause = vs::cheatsInput(game, cb);   // menu MODS / TRUCOS abierto: el juego se pausa y no recibe el mando
 
             }
             {   // VS_TESTRESTART=FRAME: llama a game_restart() en ese frame (prueba de "Salir" -> menu principal)
                 static int rf = std::getenv("VS_TESTRESTART") ? std::atoi(std::getenv("VS_TESTRESTART")) : -1;
                 if (rf > 0 && game.frame == rf) { game.restartRequested = true; rf = -1; }
             }
+            if (cheatPause) { static int pausados = 0; acc -= dt; steps++; if (++pausados > 240) quit = true; continue; }   // menu abierto (en pruebas con --frames, no se queda parado para siempre)
             vs::guionMando(game, saveDir); vs::botPaso(game); game.inputBeginFrame();
             vs::debugTourBeforeStep(game);
             static double slowThr = std::getenv("VS_SLOWFRAME") ? std::atof(std::getenv("VS_SLOWFRAME")) : 0;

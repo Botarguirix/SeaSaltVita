@@ -85,6 +85,16 @@ El **VPK público** lleva solo el motor: ni datos, ni código del juego traducid
 
 Qué lleva el VPK público: el motor y el arte de la LiveArea (hecho para este port). Dentro del motor quedan unos 25 identificadores sueltos del juego (nombres de objetos y de scripts del menú) usados para ajustes de compatibilidad, y nada de su lógica ni de sus datos.
 
+## Menú MODS y fuentes
+
+Pulsa **SELECT** en cualquier momento para abrir el menú MODS (otra vez SELECT o círculo para cerrarlo). Lleva:
+
+- **Fuente / Font:** la original del juego, 4 del sistema de la Vita (negrita, normal, estrecha, con remates) y **15 fuentes libres** que van dentro del VPK (Audiowide, Bitcount Double, Handjet, Jersey 10 y 15, Micro 5, Orbitron, Pixelify Sans, Press Start 2P, Quantico, Share Tech Mono, Silkscreen, Tiny5, VT323 y Workbench). Son SIL OFL 1.1: los avisos de copyright y el texto de la licencia de cada una van en `fuentes/licencias/` del VPK y en `motor/vita/fuentes/`.
+- **Tus propias fuentes:** copia archivos `.ttf` (hasta 2 MB cada uno) a `ux0:data/seasalt/fuentes/` y salen en la lista, por orden de nombre. Si quitas una, el juego vuelve a la original.
+- **Tamaño del texto** y **Panel trasero** (los dos huecos de arriba del panel trasero hacen de L1 y R1).
+
+Con el menú cerrado y todo en su valor original, el juego es idéntico (se comprueba con huellas del estado). El menú TRUCOS (SELECT + L + R) solo existe en la versión personal; el VPK público no lo lleva.
+
 ## Versión personal, con código nativo (solo para ti)
 
 Desde la carpeta del proyecto. Cambia `<juego>` por la carpeta donde tienes instalado Sea Salt.

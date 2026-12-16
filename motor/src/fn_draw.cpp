@@ -10,6 +10,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <dirent.h>
+#include "../third_party/stb_truetype.h"   // la implementacion esta en stbimpl.cpp
 
 namespace vs {
 extern void (*gOverlayHook)(Game&);   // capa del runner (menu de trucos), definida abajo
@@ -197,6 +199,62 @@ static uint32_t baseChar(uint32_t cp, int& mark);
 bool (*gFontOpen)(float px, float& ascent, float& lineH) = nullptr;
 bool (*gFontGlyph)(uint32_t cp, std::vector<uint8_t>& alpha, int& w, int& h, int& xoff, int& yoff, float& adv) = nullptr;
 struct AltGlyph { float u0, v0, u1, v1, xoff, yoff, w, h, adv; };
+// ---- Fuentes TTF del menu MODS (guia 14 de _VitaComun): despues de la original y las 4 del sistema, una por cada .ttf de
+// ux0:data/seasalt/fuentes/ (las del usuario) y de fuentes/ del VPK (las 15 libres, SIL OFL), por orden de nombre y de hasta 2 MB.
+// Las pone cada plataforma. Un indice de mods.ini que ya no existe vale la original.
+std::vector<std::string> gFuentesDirs;
+static std::vector<std::pair<std::string, std::string>> gTtf;   // (nombre, ruta)
+static bool gTtfLeidas = false;
+static void ttfBuscar() {
+    if (gTtfLeidas) return; gTtfLeidas = true;
+    for (const std::string& d : gFuentesDirs) {
+        DIR* dd = opendir(d.c_str()); if (!dd) continue;
+        while (dirent* e = readdir(dd)) {
+            std::string n = e->d_name; if (n.size() < 5) continue;
+            std::string ext = n.substr(n.size() - 4); for (char& c : ext) c = (char)std::tolower((unsigned char)c);
+            if (ext != ".ttf") continue;
+            std::string nom = n.substr(0, n.size() - 4); for (char& c : nom) if (c == '_') c = ' ';
+            bool ya = false; for (auto& t : gTtf) if (t.first == nom) { ya = true; break; }   // la del usuario gana a la del VPK
+            if (!ya) gTtf.push_back({nom, d + "/" + n});
+        }
+        closedir(dd);
+    }
+    std::sort(gTtf.begin(), gTtf.end(), [](const auto& a, const auto& b) {
+        std::string x = a.first, y = b.first; for (char& c : x) c = (char)std::tolower((unsigned char)c); for (char& c : y) c = (char)std::tolower((unsigned char)c); return x < y; });
+    logf("[fuente] %d fuentes TTF en %d carpetas%c", (int)gTtf.size(), (int)gFuentesDirs.size(), 10);
+}
+int letraTotal() { ttfBuscar(); return 5 + (int)gTtf.size(); }
+std::string letraNombre(int k) {
+    static const char* base[5] = {"Original", "Sistema negrita", "Sistema normal", "Sistema estrecha", "Sistema con remates"};
+    ttfBuscar(); if (k >= 0 && k < 5) return base[k];
+    return k - 5 >= 0 && k - 5 < (int)gTtf.size() ? gTtf[k - 5].first : base[0];
+}
+static std::vector<unsigned char> gTtfData; static stbtt_fontinfo gTtfInfo; static float gTtfScale = 1;
+static bool ttfAbrir(const std::string& ruta, float px, float& ascent, float& lineH) {
+    FILE* f = std::fopen(ruta.c_str(), "rb"); if (!f) return false;
+    std::fseek(f, 0, SEEK_END); long n = std::ftell(f); std::fseek(f, 0, SEEK_SET);
+    if (n <= 0 || n > 2 * 1024 * 1024) { std::fclose(f); return false; }
+    gTtfData.resize((size_t)n); size_t rd = std::fread(gTtfData.data(), 1, (size_t)n, f); std::fclose(f);
+    if ((long)rd != n || !stbtt_InitFont(&gTtfInfo, gTtfData.data(), stbtt_GetFontOffsetForIndex(gTtfData.data(), 0))) return false;
+    int a, d, g; stbtt_GetFontVMetrics(&gTtfInfo, &a, &d, &g);
+    // tamano: el alto de las mayusculas como en las del sistema (~0,70 del px) y sin que la "n" pase de ~0,62 px (las anchas se salian)
+    int x0, y0, x1, y1; float capH = stbtt_GetCodepointBox(&gTtfInfo, 'H', &x0, &y0, &x1, &y1) ? (float)(y1 - y0) : 0.f;
+    int aw, lsb; stbtt_GetCodepointHMetrics(&gTtfInfo, 'n', &aw, &lsb);
+    float sc = capH > 0 ? 0.70f * px / capH : stbtt_ScaleForPixelHeight(&gTtfInfo, px);
+    if (aw > 0) sc = std::min(sc, 0.62f * px / (float)aw);
+    // altura de linea fija (la de las del sistema, ~1,117 px): el motor escala el texto por ella, asi el tamano solo depende de "sc" (mayusculas y ancho)
+    gTtfScale = sc; ascent = a * sc; lineH = px * 1.117f;
+    return std::isfinite(lineH) && lineH > 0 && std::isfinite(ascent);
+}
+static bool ttfGlifo(uint32_t cp, std::vector<uint8_t>& alpha, int& w, int& h, int& xoff, int& yoff, float& adv) {
+    int gi = stbtt_FindGlyphIndex(&gTtfInfo, (int)cp); if (gi == 0 && cp != 32) return false;   // sin ese signo: se dibuja con la fuente del juego
+    int aw, lsb; stbtt_GetGlyphHMetrics(&gTtfInfo, gi, &aw, &lsb); adv = aw * gTtfScale;
+    int x0, y0, x1, y1; stbtt_GetGlyphBitmapBox(&gTtfInfo, gi, gTtfScale, gTtfScale, &x0, &y0, &x1, &y1);
+    w = std::max(0, x1 - x0); h = std::max(0, y1 - y0); xoff = x0; yoff = y0;
+    alpha.assign((size_t)w * h, 0);
+    if (w > 0 && h > 0) stbtt_MakeGlyphBitmap(&gTtfInfo, alpha.data(), w, h, w, gTtfScale, gTtfScale, gi);
+    return true;
+}
 static struct { bool tried = false, ok = false; int tex = -1; float px = 48, ascent = 0, lineH = 0; std::unordered_map<uint32_t, AltGlyph> g; } gAlt;
 static double fontNowMs() { return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
 // Cache del atlas (1.3: rasterizarlo con scePvf cuesta ~640 ms en el primer frame). La plataforma pone la ruta; se
@@ -252,8 +310,11 @@ static void altToCache(int W, int H, const std::vector<uint8_t>& rgba) {
 static bool altBuild() {
     gAlt.tried = true;
     double tA = fontNowMs();
-    if (altFromCache(tA)) return true;
-    if (!gFontOpen || !gFontGlyph || !gFontOpen(gAlt.px, gAlt.ascent, gAlt.lineH) || !std::isfinite(gAlt.lineH) || gAlt.lineH <= 0) { logf("[fuente] sin fuente del sistema\n"); return false; }
+    const bool ttf = gMods.font >= 5;   // fuente TTF: sin cache de atlas (la carpeta puede cambiar)
+    if (!ttf && altFromCache(tA)) return true;
+    if (ttf) { ttfBuscar(); const int q = gMods.font - 5;
+        if (q >= (int)gTtf.size() || !ttfAbrir(gTtf[q].second, gAlt.px, gAlt.ascent, gAlt.lineH)) { logf("[fuente] no se pudo abrir la fuente %d%c", gMods.font, 10); return false; } }
+    else if (!gFontOpen || !gFontGlyph || !gFontOpen(gAlt.px, gAlt.ascent, gAlt.lineH) || !std::isfinite(gAlt.lineH) || gAlt.lineH <= 0) { logf("[fuente] sin fuente del sistema\n"); return false; }
     std::vector<uint32_t> set;
     for (uint32_t c = 32; c < 127; c++) set.push_back(c);
     for (uint32_t c = 160; c < 256; c++) set.push_back(c);
@@ -263,7 +324,7 @@ static bool altBuild() {
     std::vector<Raw> raws;
     for (uint32_t c : set) {
         Raw r; r.cp = c;
-        if (!gFontGlyph(c, r.a, r.w, r.h, r.xo, r.yo, r.adv)) continue;
+        if (!(ttf ? ttfGlifo(c, r.a, r.w, r.h, r.xo, r.yo, r.adv) : gFontGlyph(c, r.a, r.w, r.h, r.xo, r.yo, r.adv))) continue;
         if (r.w + 4 > W) continue;
         if (x + r.w + 2 > W) { x = 2; y += rowH + 2; rowH = 0; }
         r.ax = x; r.ay = y; x += r.w + 2; rowH = std::max(rowH, r.h);
@@ -281,13 +342,13 @@ static bool altBuild() {
     gAlt.tex = gfx::createDynamic(rgba.data(), W, H, true);
     int inked = 0; for (auto& r : raws) for (uint8_t v : r.a) if (v) { inked++; break; }
     gAlt.ok = gAlt.tex != -1 && !gAlt.g.empty() && inked > 20;   // sin tinta (fuente rota): se queda la fuente del juego
-    if (gAlt.ok) altToCache(W, H, rgba);
+    if (gAlt.ok && !ttf) altToCache(W, H, rgba);
     logf("[fuente] fuente del sistema: %d glifos (%d con tinta) en %.0f ms, atlas %dx%d, %.0f px (ascenso %.1f, linea %.1f)%s\n", (int)gAlt.g.size(), inked, fontNowMs() - tA, W, H,
          (double)gAlt.px, (double)gAlt.ascent, (double)gAlt.lineH, gAlt.ok ? "" : " -> NO se usa (queda la fuente del juego)");
     return gAlt.ok;
 }
 static bool altOn() {
-    if (gMods.font < 1) return false;
+    if (gMods.font < 1 || gMods.font >= letraTotal()) return false;   // un indice que ya no existe: la original
     if (gMods.font != gAltBuiltStyle) {   // cambio de estilo en MODS: atlas nuevo
         if (gAlt.tex != -1) gfx::freeDynamic(gAlt.tex);
         gAlt.tex = -1; gAlt.ok = false; gAlt.tried = false; gAlt.g.clear();
