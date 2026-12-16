@@ -35,7 +35,7 @@ def sha256(p):
 def herramienta(n):
     for c in ('build/pc/%s.exe' % n, 'build/pc/%s' % n):
         if os.path.exists(c):
-            return c
+            return os.path.abspath(c)   # ruta completa: en Windows una relativa con barras no se encuentra
     return None
 
 
@@ -76,9 +76,13 @@ def main():
         corre('Convertir datos, imagenes y rutas', [vsconv, 'all', dw, juego, 'work/out'])
     else:
         dice('\n== Datos ya convertidos (usa --rehacer para repetirlos)')
-    if not os.path.isdir(out + '/snd') or not os.listdir(out + '/snd') or rehacer:
+    # vsconv deja ya algunos wav en snd/: el paso de sonido solo esta hecho si existe la marca que se pone al terminar vsaudio
+    marca = 'work/out/audio.listo'
+    if not os.path.exists(marca) or rehacer:
         os.makedirs(out + '/snd', exist_ok=True)
         corre('Convertir sonidos', [vsaudio, juego, out + '/snd'])
+        with open(marca, 'w') as f:
+            f.write('vsaudio terminado\n')
     else:
         dice('== Sonidos ya convertidos')
     if not os.path.isdir(out + '/shaders') or not os.listdir(out + '/shaders'):
