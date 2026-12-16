@@ -47,7 +47,7 @@ Si encuentras un fallo, cuenta qué estabas haciendo, en qué sala y qué viste.
 
 ## Estado
 
-**Versión v0.4.3 (alfa).** En desarrollo. Arranca, se puede pelear y recorrer el juego, pero **todavía no se ha jugado la campaña entera en la consola**: la partida más larga llegó hasta el primer jefe y varias salas más sin cierres.
+**Versión v0.4.4 (alfa).** En desarrollo. Arranca, se puede pelear y recorrer el juego, pero **todavía no se ha jugado la campaña entera en la consola**: la partida más larga llegó hasta el primer jefe y varias salas más sin cierres.
 
 Medido en una PS Vita a 444 MHz, con los plugins CapUnlocker y DMR (sin ellos no se ha probado), con la versión personal:
 
@@ -56,6 +56,7 @@ Medido en una PS Vita a 444 MHz, con los plugins CapUnlocker y DMR (sin ellos no
 - **Sonido:** sin cortes en las pruebas de combate (3 en una prueba larga; antes 117). El audio pesa 37,5 MB en vez de 231 gracias a una compresión agresiva, que **no se ha comprobado a oído**: si notas el sonido apagado, abre un *issue*.
 - El **VPK público interpreta el juego y va más lento**: 16-30 fps con 40 criaturas peleando a la vez.
 - Faltan por medir los jefes.
+- **Novedades de la v0.4.4:** número y barra del oro bajo el orbe, y un panel pequeño de criaturas (cantidad y vida) arriba a la derecha; ambos se activan en el menú MODS (SELECT). Aún sin comprobar en una pelea real en la consola.
 
 **Recortes (solo versión personal):** las criaturas que te siguen deciden su camino en uno de cada dos o tres fotogramas, los enemigos lejanos y las llamas quietas se actualizan menos, hay menos restos en el suelo y se usa el modo económico del propio juego (sin niebla, con menos fuego, sangre y partículas). Para quitarlos, crea un archivo vacío llamado `sinrecortes` en `ux0:data/seasalt/save`.
 
