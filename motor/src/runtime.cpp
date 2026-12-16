@@ -1164,7 +1164,7 @@ void Game::gotoRoom(int r, bool first) {
         if (persist) {
             PersistentRoom pr;
             for (auto& p : insts) if (p->alive && !p->persistent) { byId.erase(p->id); pr.insts.push_back(std::move(p)); }
-            pr.tiles = tiles;
+            pr.tiles = tiles; pr.views = views; pr.viewsEnabled = viewsEnabled;
             logf("[room] %s guardada (persistente): %d instancias\n", d.rooms[room].name.c_str(), (int)pr.insts.size());
             savedRooms[room] = std::move(pr);
             insts.erase(std::remove_if(insts.begin(), insts.end(), [](const std::unique_ptr<Instance>& p) { return !p; }), insts.end());
@@ -1210,6 +1210,7 @@ void Game::gotoRoom(int r, bool first) {
         for (auto& p : saved->second.insts) { geomTouchObj(p->obj); byId[p->id] = p.get(); insts.push_back(std::move(p)); }
         byObjDirty = true; gGeomEpoch++;
         tiles = saved->second.tiles; gTileEpoch++; gTileCapas++;
+        if (saved->second.viewsEnabled == viewsEnabled && !std::getenv("VS_VISTAREINICIA")) views = saved->second.views;   // VS_VISTAREINICIA=1: como antes
         savedRooms.erase(saved);
         tC = tD = profNow();
         for (Instance* i : orderedAlive()) if (i->alive) fireEvent(i, EV_OTHER, OTHER_ROOMSTART);
@@ -1653,6 +1654,19 @@ void Game::step() {
     phase(8);
     updateParticles();
     updateViewsFollow();
+    {   // [camara]: salto de la vista entre dos frames de la misma sala (para dar con el reinicio de camara); como mucho 60 lineas
+        static int prevRoom = -1, prevFrame = -1, lineas = 0; static double px = 0, py = 0, pw = 0;
+        if (viewsEnabled && lineas < 60) {
+            double nx = views[0].xview, ny = views[0].yview, nw = views[0].wview;
+            if (room == prevRoom && frame == prevFrame + 1 && (std::fabs(nx - px) > 48 || std::fabs(ny - py) > 48)) {
+                lineas++; static int oPl = -2; if (oPl == -2) { oPl = -1; for (size_t k = 0; k < d.objects.size(); k++) if (d.objects[k].name == "obj_player") oPl = (int)k; }
+                Instance* pl = oPl >= 0 ? firstOf(oPl) : nullptr;
+                logf("[camara] sala %s frame %d vista %.0f,%.0f -> %.0f,%.0f ancho %.0f->%.0f jugador %.0f,%.0f instancias %u\n", d.rooms[room].name.c_str(), frame,
+                     px, py, nx, ny, pw, nw, pl ? pl->x : -1.0, pl ? pl->y : -1.0, (unsigned)insts.size());
+            }
+            prevRoom = room; prevFrame = frame; px = nx; py = ny; pw = nw;
+        }
+    }
     for (int b = 0; b < 8; b++) { bgs[b].x += bgs[b].hspeed; bgs[b].y += bgs[b].vspeed; }
     audioUpdate();
     phase(9);

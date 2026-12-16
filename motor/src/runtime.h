@@ -106,7 +106,7 @@ struct ViewState { bool enabled = false, visible = false; double xview = 0, yvie
 struct BgState { bool visible = false, foreground = false; int index = -1; double x = 0, y = 0; bool htiled = false, vtiled = false;
     double hspeed = 0, vspeed = 0, xscale = 1, yscale = 1; uint32_t blend = 0xFFFFFF; double alpha = 1; bool stretch = false; };
 
-struct PersistentRoom { std::vector<std::unique_ptr<Instance>> insts; std::vector<Tile> tiles; };
+struct PersistentRoom { std::vector<std::unique_ptr<Instance>> insts; std::vector<Tile> tiles; std::array<ViewState, 8> views; bool viewsEnabled = false; };   // las vistas tambien: al volver de la pausa la camara sigue donde estaba
 
 struct Ctx { Instance* self = nullptr; Instance* other = nullptr; };
 class Game;
