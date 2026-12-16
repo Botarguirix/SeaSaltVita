@@ -87,6 +87,12 @@ El **VPK público** lleva solo el motor: ni datos, ni código del juego traducid
 
 Qué lleva el VPK público: el motor y el arte de la LiveArea (hecho para este port). Dentro del motor quedan unos 25 identificadores sueltos del juego (nombres de objetos y de scripts del menú) usados para ajustes de compatibilidad, y nada de su lógica ni de sus datos.
 
+## Controles / Controls
+
+![Mapa de controles de PS Vita / PS Vita control map](docs/controls.png)
+
+Son los controles de mando que trae el juego por defecto (R ataca, △ invoca oro, ✕ interactúa, ○ vuelve, START pausa). El mapa se genera con `python -I tools/make_controls.py`.
+
 ## Menú MODS y fuentes
 
 Pulsa **SELECT** en cualquier momento para abrir el menú MODS (otra vez SELECT o círculo para cerrarlo). Lleva:
