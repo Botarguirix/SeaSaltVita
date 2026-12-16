@@ -53,12 +53,17 @@ VS_FN(date_get_minute) { double d = a[0].num(); double f = d - std::floor(d); re
 // ------------------------------------------------------------------ cadenas (indices desde 1, como GMS)
 VS_FN(string_char_at) {
     const std::string s = a[0].toString(); int i = a[1].ival();
+    if (gGms2 && !u8ascii(s)) {
+        if (i < 1 || i > u8len(s)) return Value::str("");
+        size_t b = u8off(s, i - 1), e = b + u8off(s.substr(b), 1); return Value::str(s.substr(b, e - b));
+    }
     if (i < 1 || i > (int)s.size()) return Value::str("");
     return Value::str(s.substr(i - 1, 1));
 }
 VS_FN(string_pos) {
     std::string sub = a[0].toString(), s = a[1].toString();
-    size_t p = s.find(sub); return Value(p == std::string::npos ? 0.0 : (double)(p + 1));
+    size_t p = s.find(sub); if (p == std::string::npos) return Value(0.0);
+    return Value((double)((gGms2 ? u8len(s.substr(0, p)) : (int)p) + 1));
 }
 VS_FN(string_count) {
     std::string sub = a[0].toString(), s = a[1].toString(); if (sub.empty()) return Value(0.0);
@@ -67,6 +72,10 @@ VS_FN(string_count) {
 }
 VS_FN(string_delete) {
     std::string s = a[0].toString(); int i = a[1].ival() - 1, cnt = a[2].ival();
+    if (gGms2 && !u8ascii(s)) {
+        if (i < 0 || i >= u8len(s) || cnt <= 0) return Value::str(s);
+        size_t b = u8off(s, i), e = b + u8off(s.substr(b), cnt); s.erase(b, e - b); return Value::str(s);
+    }
     if (i < 0 || i >= (int)s.size() || cnt <= 0) return Value::str(s);
     s.erase(i, cnt); return Value::str(s);
 }

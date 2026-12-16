@@ -66,7 +66,12 @@ VS_FN(string_hash_to_newline) {
 static size_t u8pos(const std::string& s, int car) { size_t p = 0; while (car > 0 && p < s.size()) { p++; while (p < s.size() && ((uint8_t)s[p] & 0xC0) == 0x80) p++; car--; } return p; }
 VS_FN(string_height) { return Value(momoTextHeight(g, a[0].toString(), -1, -1)); }
 VS_FN(string_insert) { std::string s = a[1].toString(); s.insert(u8pos(s, a[2].ival() - 1), a[0].toString()); return Value::str(s); }
-VS_FN(string_upper) { std::string s = a[0].toString(); for (char& ch : s) if (ch >= 'a' && ch <= 'z') ch -= 32; return Value::str(s); }
+VS_FN(string_upper) {   // tambien letras con tilde y la enie (UTF-8: C3 A0..BE -> C3 80..9E, salvo la division C3 B7)
+    std::string s = a[0].toString();
+    for (size_t i = 0; i < s.size(); i++) { unsigned char c = (unsigned char)s[i];
+        if (c >= 'a' && c <= 'z') s[i] = (char)(c - 32);
+        else if (c == 0xC3 && i + 1 < s.size()) { unsigned char d = (unsigned char)s[i + 1]; if (d >= 0xA0 && d <= 0xBE && d != 0xB7) s[i + 1] = (char)(d - 0x20); i++; } }
+    return Value::str(s); }
 VS_FN(string_letters) { std::string r; for (char ch : a[0].toString()) if ((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z')) r += ch; return Value::str(r); }
 VS_FN(string_digits) { std::string r; for (char ch : a[0].toString()) if (ch >= '0' && ch <= '9') r += ch; return Value::str(r); }
 VS_FN(chr) {

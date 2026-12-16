@@ -30,10 +30,14 @@ VS_FN(point_distance) { double dx = a[2].num() - a[0].num(), dy = a[3].num() - a
 VS_FN(make_color_rgb) { return Value((double)((a[0].ival() & 255) | ((a[1].ival() & 255) << 8) | ((a[2].ival() & 255) << 16))); }
 
 VS_FN(string) { return Value::str(a[0].toString()); }
-VS_FN(string_length) { return Value((double)a[0].toString().size()); }
+VS_FN(string_length) { const std::string s = a[0].toString(); return Value((double)(gGms2 ? u8len(s) : (int)s.size())); }
 VS_FN(string_copy) {
     std::string s = a[0].toString(); int idx = a[1].ival() - 1, cnt = a[2].ival();
     if (idx < 0) idx = 0;
+    if (gGms2 && !u8ascii(s)) {
+        if (idx >= u8len(s) || cnt <= 0) return Value::str("");
+        size_t b = u8off(s, idx); size_t e = b + u8off(s.substr(b), cnt); return Value::str(s.substr(b, e - b));
+    }
     if (idx >= (int)s.size() || cnt <= 0) return Value::str("");
     return Value::str(s.substr(idx, cnt));
 }

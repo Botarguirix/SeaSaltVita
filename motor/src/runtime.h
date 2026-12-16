@@ -108,6 +108,12 @@ struct BgState { bool visible = false, foreground = false; int index = -1; doubl
 
 struct PersistentRoom { std::vector<std::unique_ptr<Instance>> insts; std::vector<Tile> tiles; std::array<ViewState, 8> views; bool viewsEnabled = false; };   // las vistas tambien: al volver de la pausa la camara sigue donde estaba
 
+// Textos de GMS2: UTF-8 y las funciones de cadena cuentan letras, no bytes (una "o" con tilde ocupa 2). Solo Studio 2 (gGms2).
+extern bool gGms2;
+inline bool u8ascii(const std::string& s) { for (unsigned char c : s) if (c >= 0x80) return false; return true; }
+inline size_t u8off(const std::string& s, int car) { size_t p = 0; while (car > 0 && p < s.size()) { p++; while (p < s.size() && ((unsigned char)s[p] & 0xC0) == 0x80) p++; car--; } return p; }   // byte donde empieza la letra n (0 = primera)
+inline int u8len(const std::string& s) { int n = 0; for (unsigned char c : s) if ((c & 0xC0) != 0x80) n++; return n; }
+
 struct Ctx { Instance* self = nullptr; Instance* other = nullptr; };
 class Game;
 using BuiltinFn = Value (*)(Game&, Ctx&, Value* args, int argc);
