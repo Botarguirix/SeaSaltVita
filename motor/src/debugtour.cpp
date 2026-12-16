@@ -1,3 +1,4 @@
+#include <unordered_map>
 #include <map>
 // Modos de prueba de rendimiento (archivos en la carpeta save/; no afectan al juego normal si no existen):
 //   tour.txt   recorrido: primera linea "FRAMES n" (opcional, 360 por defecto) y luego una sala por linea. Cuando se
@@ -723,9 +724,9 @@ constexpr bool kTrucos = true;
 #endif
 bool itemVisible(int k) { return kMenuMomo ? (k == C_GOD || k == C_WARP || k == C_PERF || k == C_FOG || k == C_ORBES || k == C_HOJAS || k == C_FONT || k == C_TSIZE || k == C_CLOSE) : (k == C_WARP || k == C_PERF || k == C_CLOSE); }
 int stepSel(int sel, int d) { for (int i = 0; i < C_COUNT; i++) { sel = (sel + d + C_COUNT) % C_COUNT; if (itemVisible(sel)) return sel; } return sel; }
-enum { M_LANG, M_FONT, M_TSIZE, M_ICONS, M_TOUCH, M_HUD, M_LOGROS, M_CLOSE, M_COUNT };
+enum { M_LANG, M_FONT, M_TSIZE, M_ICONS, M_TOUCH, M_HUD, M_LOGROS, M_CREA, M_ORO, M_CLOSE, M_COUNT };
 // Sea Salt: Fuente, Tamano del texto, Panel trasero y Cerrar. Idioma sale cuando haya traduccion (lang/es.txt); Botones, HUD y Logros son de otros juegos.
-bool modVisible(int k) { return kMenuMomo || k == M_FONT || k == M_TSIZE || k == M_TOUCH || k == M_CLOSE; }
+bool modVisible(int k) { return kMenuMomo ? k != M_CREA && k != M_ORO : (k == M_FONT || k == M_TSIZE || k == M_TOUCH || k == M_CREA || k == M_ORO || k == M_CLOSE); }
 int modStep(int sel, int d) { for (int i = 0; i < M_COUNT; i++) { sel = (sel + d + M_COUNT) % M_COUNT; if (modVisible(sel)) return sel; } return sel; }
 bool gLogroList = false; int gLogroTop = 0;   // lista de logros (MODS -> Logros)
 const int kTsizeSteps[] = {100, 90, 80, 70};
@@ -744,6 +745,8 @@ void modsLoad() {
         else if (s == "tsize") gMods.tsize = std::max(70, std::min(100, v));
         else if (s == "icons") gMods.icons = std::max(0, std::min(1, v));
         else if (s == "touch") gMods.touch = std::max(0, std::min(2, v));
+        else if (s == "criaturas") gMods.crea = std::max(0, std::min(2, v));
+        else if (s == "oro") gMods.oro = std::max(0, std::min(1, v));
         else if (s == "hud") gMods.hud = std::max(50, std::min(100, v));
         else if (s == "barreras") gMods.fog = std::max(0, std::min(4, v));
         else if (s == "orbes") gMods.orbes = std::max(0, std::min(1, v));
@@ -758,7 +761,7 @@ void modsLoad() {
 }
 void modsSave() {
     if (FILE* f = std::fopen((gSaveDir + "/mods.ini").c_str(), "w")) {
-        std::fprintf(f, "lang=%d\nfont=%d\ntsize=%d\nicons=%d\ntouch=%d\nhud=%d\nbarreras=%d\norbes=%d\nhojas=%d\n", gMods.lang, gMods.font, gMods.tsize, gMods.icons, gMods.touch, gMods.hud, gMods.fog, gMods.orbes, gMods.hojas);
+        std::fprintf(f, "criaturas=%d\noro=%d\nlang=%d\nfont=%d\ntsize=%d\nicons=%d\ntouch=%d\nhud=%d\nbarreras=%d\norbes=%d\nhojas=%d\n", gMods.crea, gMods.oro, gMods.lang, gMods.font, gMods.tsize, gMods.icons, gMods.touch, gMods.hud, gMods.fog, gMods.orbes, gMods.hojas);
         for (int t = 0; t < 2; t++) { int v = 1; for (int b : gMods.mando[t]) v = v * 10 + b; std::fprintf(f, "mando%d=%d\n", t + 1, v); }
         std::fclose(f);
     }
@@ -846,6 +849,8 @@ std::string modLabel(int k) {
             const char* t[3] = {"Apagado / Off", "Solo arriba / Top only", "Entero / Full"};
             return std::string("Panel trasero / Rear touch: < ") + t[gMods.touch] + " >";
         }
+        case M_CREA: { const char* t[3] = {"Apagado / Off", "Compacto / Compact", "Detallado / Detailed"}; return std::string("Criaturas / Minions: < ") + t[gMods.crea] + " >"; }
+        case M_ORO: return std::string("Número del oro / Gold number: < ") + (gMods.oro ? "Sí / On" : "No / Off") + " >";
         case M_LOGROS: return "Logros: " + std::to_string(logrosHechos()) + " de " + std::to_string(logrosTotal()) + "  (pausa > Opciones > Logros)";
         case M_HUD: return std::string("HUD: < ") + std::to_string(gMods.hud) + " % >" + (gMods.hud == 100 ? " (original)" : "");
         default: return "Cerrar / Close";
@@ -859,6 +864,8 @@ void modActivate(Game& g, int k, int dir) {
         case M_TSIZE: { int i = 0; while (i < 3 && kTsizeSteps[i] != gMods.tsize) i++; i = (i + d + 4) % 4; gMods.tsize = kTsizeSteps[i]; break; }
         case M_ICONS: gMods.icons ^= 1; break;
         case M_TOUCH: gMods.touch = (gMods.touch + d + 3) % 3; break;
+        case M_CREA: gMods.crea = (gMods.crea + d + 3) % 3; break;
+        case M_ORO: gMods.oro ^= 1; break;
         case M_HUD: { int i = 0; while (i < 4 && kHudSteps[i] != gMods.hud) i++; i = (i + d + 5) % 5; gMods.hud = kHudSteps[i]; gHudPercent = gMods.hud; break; }
         case M_LOGROS: return;   // la lista esta en el juego: pausa > Mapa/Opc. > Logros (logros.cpp)
         case M_CLOSE: if (dir == 0) { gMenuOpen = false; gBlockInput = true; } return;
@@ -959,8 +966,73 @@ void mandoPulsado(uint32_t act, uint32_t pr) {
     if ((pr & 16) && gMandoSel == 6) { const ModsCfg def; std::copy(def.mando[gFichaTipo], def.mando[gFichaTipo] + 6, m); modsSave(); }
     if ((pr & 32) || ((pr & 16) && gMandoSel == 7)) { gMenuOpen = false; gBlockInput = true; }
 }
+// Sea Salt: numero del oro bajo el orbe y panel de criaturas (vida media y mas baja) arriba a la derecha. Solo lee datos: no toca el juego.
+static int varIdx(Game& g, const char* nombre) {
+    static std::unordered_map<std::string, int> m;
+    auto it = m.find(nombre); if (it != m.end()) return it->second;
+    int r = -1; for (size_t k = 0; k < g.d.varNames.size(); k++) if (g.d.varNames[k] == nombre) { r = (int)k; break; }
+    return m[nombre] = r;
+}
+static double instNum(Game& g, Instance* i, int var, double def) { if (var < 0) return def; const Value* v = i->vars.get(var); return v && v->isReal() ? v->r : def; }
+static void hudCriaturas(Game& g) {
+    if (const char* fo = std::getenv("VS_ORO")) { const int v1 = varIdx(g, "level_gold"), v2 = varIdx(g, "level_gold_count"); for (int v : {v1, v2}) if (v >= 0) g.globals[v] = Value((double)std::atoi(fo)); }   // prueba (PC): oro fijo
+    static int oMin = -2, oGold = -1; if (oMin == -2) { oMin = -1; for (size_t k = 0; k < g.d.objects.size(); k++) { if (g.d.objects[k].name == "obj_minion") oMin = (int)k; if (g.d.objects[k].name == "obj_gold_controller") oGold = (int)k; } }
+    if (oMin < 0 || (!gMods.crea && !gMods.oro)) return;
+    int W, H; overlaySize(W, H);
+    if (gMods.oro && oGold >= 0 && !g.instancesOf(oGold).empty()) {
+        const int vg = varIdx(g, "level_gold"); const Value* gv = vg >= 0 ? g.globals.get(vg) : nullptr;
+        if (gv && gv->isReal()) {
+            overlayBegin(g);
+            std::string t = std::to_string((long)(gv->r + 0.5));
+            const double sc = 0.36, w = t.size() * 11.0 * (sc / 0.36) + 10;
+            const float x = 63.f - (float)w * 0.5f, y = 118.f;
+            static double ultimo = -1; static int brillo = 0; if (gv->r != ultimo) { if (ultimo >= 0) brillo = 45; ultimo = gv->r; } else if (brillo > 0) brillo--;
+            Instance* ctl = g.instancesOf(oGold)[0]; const double perc = std::max(0.0, std::min(1.0, instNum(g, ctl, varIdx(g, "gold_orb_draw_perc"), 0.0)));
+            overlayRect(x, y, x + (float)w, y + 17.f, 0, 0.55f);
+            overlayText(g, x + 5, y + 1, t, sc, brillo ? 0x80F0FF : 0x37C8FF, 1);   // dorado (BGR); mas claro justo al cambiar
+            overlayRect(24.f, y + 19.f, 102.f, y + 25.f, 0, 0.55f);                          // barra: lo lleno que va el orbe
+            overlayRect(25.f, y + 20.f, 25.f + 76.f * (float)perc, y + 24.f, brillo ? 0x80F0FF : 0x2AA0E0, 1.f);
+            if (brillo) overlayRect(25.f, y + 20.f, 25.f + 76.f * (float)perc, y + 21.5f, 0xE0FFFF, 0.8f);
+        }
+    }
+    if (!gMods.crea) return;
+    const auto& L = g.instancesOf(oMin);
+    static int vHp = -2, vMax = -2; if (vHp == -2) { vHp = varIdx(g, "hp"); vMax = varIdx(g, "max_hp"); }
+    static std::unordered_map<int, double> visto;   // vida mas alta vista de cada criatura (si el juego no da max_hp)
+    if (visto.size() > 4000) visto.clear();
+    int n = 0; double suma = 0, minimo = 2.0; std::map<std::string, std::pair<int, double>> tipos;
+    for (Instance* i : L) {
+        if (!i->alive || i->x < 0 || i->y < 0) continue;
+        double hp = instNum(g, i, vHp, -1); if (hp < 0) continue;
+        double mx = instNum(g, i, vMax, -1); double& v = visto[i->id]; if (hp > v) v = hp; if (mx <= 0) mx = v; if (mx <= 0) mx = 1;
+        double r = std::max(0.0, std::min(1.0, hp / mx)); n++; suma += r; minimo = std::min(minimo, r);
+        if (gMods.crea == 2) { std::string nm = g.d.objects[i->obj].name; if (nm.rfind("obj_minion_", 0) == 0) nm = nm.substr(11); auto& e = tipos[nm]; e.first++; e.second += r; }
+    }
+    if (n == 0) return;
+    overlayBegin(g);
+    const int pc = (int)(suma / n * 100 + 0.5);
+    const uint32_t col = pc >= 60 ? 0x60D060 : pc >= 30 ? 0x30C8F0 : 0x5050F0;   // verde / amarillo / rojo (BGR)
+    const double sc = 0.28; const int filas = gMods.crea == 2 ? (int)std::min<size_t>(tipos.size(), 5) : 0;
+    const float w = gMods.crea == 2 ? 138.f : 80.f, x1 = W - 6.f, x0 = x1 - w, y0 = 6.f, y1 = y0 + 17.f + filas * 13.f;
+    overlayRect(x0, y0, x1, y1, 0, 0.45f);
+    overlayText(g, x0 + 4, y0 + 2, std::to_string(n) + " " + std::to_string(pc) + "%", 0.24, 0xFFFFFF, 0.95);
+    overlayRect(x0 + 3, y0 + 14.f, x0 + w - 3, y0 + 16.f, 0x303030, 0.7f);                                         // fondo de la barra
+    overlayRect(x0 + 3, y0 + 14.f, x0 + 3 + (w - 6) * (float)(suma / n), y0 + 16.f, col, 0.95f);                   // vida media
+    overlayRect(x0 + 3 + (w - 6) * (float)minimo - 1, y0 + 12.f, x0 + 3 + (w - 6) * (float)minimo + 1, y0 + 18.f, 0x4040FF, 1.f);   // marca roja: la mas baja
+    if (filas) {
+        std::vector<std::pair<std::string, std::pair<int, double>>> v(tipos.begin(), tipos.end());
+        std::sort(v.begin(), v.end(), [](auto& a, auto& b) { return a.second.first > b.second.first; });
+        for (int k = 0; k < filas; k++) {
+            const float y = y0 + 18.f + k * 13.f; std::string nm = v[k].first.substr(0, 8);
+            overlayText(g, x0 + 4, y, nm + " " + std::to_string(v[k].second.first), 0.2, 0xE0E0E0, 0.9);
+            const float bx = x0 + w - 36; overlayRect(bx, y + 3, bx + 32, y + 8, 0x303030, 0.8f);
+            overlayRect(bx, y + 3, bx + 32 * (float)(v[k].second.second / v[k].second.first), y + 8, 0xC0C0C0, 0.95f);
+        }
+    }
+}
 void drawOverlay(Game& g) {
     fichaDibujar(g);
+    hudCriaturas(g);
     static const char* textTest = std::getenv("VS_TEXTTEST");   // prueba de texto (acentos, iconos) en PC
     bossRushModeOverlay(g);
     logrosOverlay(g);   // aviso de logro (9.10)

@@ -29,6 +29,8 @@ struct ModsCfg {
     // esquivar, usar objeto, cambiar objeto. Botones: 0 cruz, 1 circulo, 2 cuadrado, 3 triangulo, 4 L, 5 R. Siempre los seis, sin repetir.
     int mando[2][6] = {{0, 2, 5, 4, 3, 1}, {0, 2, 1, 4, 3, 5}};
     int hojas = 1;   // hojas al acertar un golpe (TRUCOS): 0 original (9), 1 menos (4), 2 minimas (2)
+    int crea = 1;    // Sea Salt: panel de criaturas arriba a la derecha: 0 apagado, 1 compacto, 2 detallado (por tipo)
+    int oro = 1;     // Sea Salt: numero del oro bajo el orbe
     int hud = 50;    // tamano del HUD en % (9.4): 100 original, 50 por defecto (pedido del usuario: al menos 50 % mas pequeno)
 };
 extern ModsCfg gMods;
