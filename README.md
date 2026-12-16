@@ -47,7 +47,7 @@ Si encuentras un fallo, cuenta qué estabas haciendo, en qué sala y qué viste.
 
 ## Estado
 
-**Versión v0.4.2 (alfa).** En desarrollo. Arranca, se puede pelear y recorrer el juego, pero **todavía no se ha jugado la campaña entera en la consola**: la partida más larga llegó hasta el primer jefe y varias salas más sin cierres.
+**Versión v0.4.3 (alfa).** En desarrollo. Arranca, se puede pelear y recorrer el juego, pero **todavía no se ha jugado la campaña entera en la consola**: la partida más larga llegó hasta el primer jefe y varias salas más sin cierres.
 
 Medido en una PS Vita a 444 MHz, con los plugins CapUnlocker y DMR (sin ellos no se ha probado), con la versión personal:
 
