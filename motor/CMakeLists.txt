@@ -56,7 +56,7 @@ if(NOT VITA)
     target_link_libraries(vsconv PRIVATE z)
     target_include_directories(vsdinfo PRIVATE src)
     add_executable(vsaudio tools/vsaudio.cpp)
-    target_link_libraries(vsaudio PRIVATE vorbisenc vorbis ogg)
+    target_link_libraries(vsaudio PRIVATE vorbisenc vorbisfile vorbis ogg)
 endif()
 
 if(VITA)

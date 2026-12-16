@@ -14,13 +14,15 @@ static float gEmitter[64] = {};
 static int gNextEmitter = 0;
 static int gMusicVoice = 0; static float gMusicGain = 1;
 
-static std::unordered_set<int> gOggs;   // sonidos de snd/ que son .ogg
+static std::unordered_set<int> gOggs;   // sonidos de snd/ que son .ogg (largos, en streaming)
+static std::unordered_set<int> gOgas;   // los que son .oga: efectos en ogg que se descomprimen al cargar (suenan como wav)
 static bool soundPath(Game& g, int snd, std::string& path, bool& ogg) {
     if (snd < 0 || snd >= (int)g.d.sounds.size()) return false;
     const Sound& s = g.d.sounds[snd];
     if (s.embedded >= 0) {   // los largos estan comprimidos (tools/vsaudio)
         // lista de .ogg leida una vez (audioInit): probar con fopen costaba 40-100 ms en la Vita la primera vez que sonaba cada efecto
         if (gOggs.count(s.embedded)) { path = g.dataDir + "/snd/" + std::to_string(s.embedded) + ".ogg"; ogg = true; return true; }
+        if (gOgas.count(s.embedded)) { path = g.dataDir + "/snd/" + std::to_string(s.embedded) + ".oga"; ogg = false; return true; }
     }
     if (s.embedded >= 0) { path = g.dataDir + "/snd/" + std::to_string(s.embedded) + ".wav"; ogg = false; return true; }
     if (!s.file.empty()) {
@@ -83,10 +85,10 @@ VS_FN(audio_sound_get_gain) {
 void Game::audioInit() {
     audio::init();
     if (DIR* dd = opendir((dataDir + "/snd").c_str())) {
-        while (dirent* e = readdir(dd)) { const char* p = std::strrchr(e->d_name, '.'); if (p && !std::strcmp(p, ".ogg")) gOggs.insert(std::atoi(e->d_name)); }
+        while (dirent* e = readdir(dd)) { const char* p = std::strrchr(e->d_name, '.'); if (p && !std::strcmp(p, ".ogg")) gOggs.insert(std::atoi(e->d_name)); else if (p && !std::strcmp(p, ".oga")) gOgas.insert(std::atoi(e->d_name)); }
         closedir(dd);
     }
-    logf("[audio] %d sonidos ogg\n", (int)gOggs.size());
+    logf("[audio] %d sonidos ogg y %d efectos oga\n", (int)gOggs.size(), (int)gOgas.size());
 }
 void Game::audioUpdate() {}
 

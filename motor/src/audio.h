@@ -26,6 +26,7 @@ void setMasterGain(float g);
 void pause(int voice, int tag, bool on);   // voice < 0: todas las del sonido
 bool paused(int voice, int tag);
 void setGainTag(int tag, float g, int ms);
+void probarOga(const std::string& dir);   // diagnostico (save/oga_prueba): descomprime los .oga de una carpeta y anota tiempos y fallos
 std::string resumen();   // voces vivas, para el registro
 int oggMezclados();      // ogg descomprimidos en la ultima mezcla
 

@@ -9,5 +9,7 @@ with zipfile.ZipFile(sal, 'a', zipfile.ZIP_STORED) as z:
         z.write(f, a); n += 1; t += os.path.getsize(f)
     for d, _, fs in os.walk('work/out/vsdata'):
         for f in fs: mete(os.path.join(d, f), 'vsdata/' + os.path.relpath(os.path.join(d, f), 'work/out/vsdata').replace(os.sep, '/'))
-    for f in glob.glob(glob.escape(juego) + '/*.ogg'): mete(f, 'game/' + os.path.basename(f))   # musica que el juego lee suelta
+    # musica que el juego lee suelta: la ya comprimida por tools/convertir.py si existe, si no la original
+    comp = 'work/para_la_vita/game' if os.path.isdir('work/para_la_vita/game') else None
+    for f in glob.glob(glob.escape(comp or juego) + '/*.ogg'): mete(f, 'game/' + os.path.basename(f))
 print(sal, n, 'ficheros', t >> 20, 'MB')

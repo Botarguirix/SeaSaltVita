@@ -2,6 +2,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <dirent.h>
+#include <chrono>
 #include <cstring>
 #include <cstdlib>
 #include <new>
@@ -60,7 +62,23 @@ void setMasterGain(float g) { gMaster = g; }
 
 // lee y decodifica un wav del disco (sin tocar estructuras compartidas). Lee los datos directamente a su sitio:
 // antes se cargaba el archivo entero y luego se copiaba (el doble de memoria durante la carga).
+// Efecto guardado como ogg (.oga, tools/vsaudio): se descomprime entero UNA vez al cargarlo y suena como un wav (sin coste de decodificar al mezclar).
+static bool esOga(const std::string& p) { return p.size() > 4 && p.compare(p.size() - 4, 4, ".oga") == 0; }
+static Pcm* readOga(const std::string& path) {
+    FILE* f = std::fopen(path.c_str(), "rb"); if (!f) return nullptr;
+    OggVorbis_File vf; if (ov_open_callbacks(f, &vf, nullptr, 0, OV_CALLBACKS_DEFAULT) != 0) { std::fclose(f); return nullptr; }   // cierra f con ov_clear
+    vorbis_info* vi = ov_info(&vf, -1); const int ch = vi ? vi->channels : 0; const ogg_int64_t tot = ov_pcm_total(&vf, -1);
+    if (ch < 1 || ch > 2 || tot <= 0 || tot > (ogg_int64_t)64 * 1024 * 1024) { ov_clear(&vf); return nullptr; }
+    std::unique_ptr<Pcm> p(new (std::nothrow) Pcm()); if (!p) { ov_clear(&vf); return nullptr; }
+    p->ch = ch; p->rate = (int)vi->rate; p->data = (int16_t*)std::malloc((size_t)tot * ch * 2 + 2);
+    if (!p->data) { vs::logf("[audio] sin memoria para %s (%u KB)\n", path.c_str(), (unsigned)((size_t)tot * ch * 2 / 1024)); ov_clear(&vf); return nullptr; }
+    size_t hechos = 0; const size_t total = (size_t)tot * ch * 2; int bs;
+    while (hechos < total) { long got = ov_read(&vf, (char*)p->data + hechos, (int)std::min<size_t>(total - hechos, 16384), 0, 2, 1, &bs); if (got <= 0) break; hechos += (size_t)got; }
+    ov_clear(&vf);
+    p->samples = hechos / 2; return hechos ? p.release() : nullptr;
+}
 static Pcm* readWav(const std::string& path) {
+    if (esOga(path)) return readOga(path);
     FILE* f = std::fopen(path.c_str(), "rb");
     if (!f) return nullptr;
     uint8_t h[12];
@@ -310,7 +328,7 @@ float lengthSeconds(const std::string& path, bool isOgg) {
     static std::map<std::string, float> lenCache;   // solo hilo principal; ov_fopen recorre el ogg entero (~1 s en la Vita)
     auto lc = lenCache.find(path);
     if (lc != lenCache.end()) return lc->second;
-    if (isOgg) { OggVorbis_File vf; if (ov_fopen(path.c_str(), &vf) != 0) return 0; double t = ov_time_total(&vf, -1); ov_clear(&vf); return lenCache[path] = (float)t; }
+    if (isOgg || esOga(path)) { OggVorbis_File vf; if (ov_fopen(path.c_str(), &vf) != 0) return 0; double t = ov_time_total(&vf, -1); ov_clear(&vf); return lenCache[path] = (float)t; }
     const Pcm* p = nullptr;
     {
         vs::SysLock lk(gMx);
@@ -444,6 +462,21 @@ void mix(int16_t* out, int frames) {
         s = std::max(-1.f, std::min(1.f, s));
         out[i] = (int16_t)(s * 32767);
     }
+}
+
+// diagnostico (Vita: save/oga_prueba): decodifica cada .oga de la carpeta como lo hace el cargador y lo anota en el registro
+void probarOga(const std::string& dir) {
+    DIR* dd = opendir(dir.c_str()); if (!dd) { vs::logf("[oga] no hay carpeta %s%c", dir.c_str(), 10); return; }
+    int n = 0, mal = 0; double total = 0, peor = 0; size_t bytes = 0; std::string peorN;
+    while (dirent* e = readdir(dd)) {
+        const std::string nom = e->d_name; if (!esOga(nom)) continue;
+        const auto t0 = std::chrono::steady_clock::now(); Pcm* p = readOga(dir + "/" + nom);
+        const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+        if (!p || !p->samples) { mal++; vs::logf("[oga] FALLO %s%c", nom.c_str(), 10); delete p; continue; }
+        n++; total += ms; bytes += p->bytes(); if (ms > peor) { peor = ms; peorN = nom; } delete p;
+    }
+    closedir(dd);
+    vs::logf("[oga] %d efectos descomprimidos (%.1f MB de pcm), %d fallos | %.1f ms en total, %.1f ms de media, el peor %.1f ms (%s)%c", n, bytes / 1048576.0, mal, total, n ? total / n : 0.0, peor, peorN.c_str(), 10);
 }
 
 } // namespace audio

@@ -77,7 +77,7 @@ def main():
     else:
         dice('\n== Datos ya convertidos (usa --rehacer para repetirlos)')
     # vsconv deja ya algunos wav en snd/: el paso de sonido solo esta hecho si existe la marca que se pone al terminar vsaudio
-    marca = 'work/out/audio.listo'
+    marca = 'work/out/audio.v2.listo'   # v2: efectos en .oga y calidad baja (los datos de antes llevaban wav grandes)
     if not os.path.exists(marca) or rehacer:
         os.makedirs(out + '/snd', exist_ok=True)
         corre('Convertir sonidos', [vsaudio, juego, out + '/snd'])
@@ -96,10 +96,15 @@ def main():
         shutil.rmtree(sal)
     shutil.copytree(out, sal + '/vsdata')
     os.makedirs(sal + '/game')
-    n = 0
+    n = antes = despues = 0
     for f in sorted(os.listdir(juego)):
-        if f.lower().endswith('.ogg'):   # musica que el juego lee suelta de su carpeta
-            shutil.copyfile(juego + '/' + f, sal + '/game/' + f); n += 1
+        if f.lower().endswith('.ogg'):   # musica que el juego lee suelta de su carpeta: se vuelve a comprimir (-0,1), si sale mas pequena
+            org, dst = juego + '/' + f, sal + '/game/' + f
+            r = subprocess.run([vsaudio, '--reogg', org, dst, '-0.1'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            if r.returncode != 0 or not os.path.exists(dst) or os.path.getsize(dst) >= os.path.getsize(org):
+                shutil.copyfile(org, dst)
+            antes += os.path.getsize(org); despues += os.path.getsize(dst); n += 1
+    dice('   musica suelta: %d archivos, %.1f MB -> %.1f MB' % (n, antes / 1048576, despues / 1048576))
     with open(sal + '/LEEME.txt', 'w', encoding='utf-8') as f:
         f.write('''Sea Salt para PS Vita: datos listos para tu consola
 ==================================================
@@ -109,7 +114,7 @@ Estos archivos salen de TU copia original de Sea Salt. Son solo para ti: no los 
 2. Copia estas dos carpetas a la consola, dentro de ux0:data/seasalt/
       vsdata   ->  ux0:data/seasalt/vsdata
       game     ->  ux0:data/seasalt/game
-   (por USB con VitaShell o por FTP; tardan un rato: unos 300 MB)
+   (por USB con VitaShell o por FTP; unos 90 MB)
 3. Abre el juego.
 
 Notas

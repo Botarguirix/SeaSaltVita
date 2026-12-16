@@ -78,7 +78,7 @@ El **VPK público** lleva solo el motor: ni datos, ni código del juego traducid
    ```
 
 4. Instala el VPK público en tu Vita con VitaShell. Si lo compilas tú: `cmake -S motor -B build/vita_publico -G Ninja -DCMAKE_TOOLCHAIN_FILE=<vitasdk>/share/vita.toolchain.cmake -DVS_PUBLICO=ON` y luego `cmake --build build/vita_publico`; sale `build/vita_publico/vsvita.vpk`.
-5. Copia a la consola, dentro de `ux0:data/seasalt/`, las carpetas `vsdata` y `game` de `work/para_la_vita/` (unos 300 MB).
+5. Copia a la consola, dentro de `ux0:data/seasalt/`, las carpetas `vsdata` y `game` de `work/para_la_vita/` (unos 110 MB; el sonido va muy comprimido).
 6. Abre el juego.
 
 **Va más lento que la versión con código nativo**: sin ese código ni los atajos, el juego se interpreta. Medido en una Vita a 444 MHz, con 40 criaturas peleando a la vez va a 19-30 fps (con código nativo, a 60). Con pocas criaturas va mejor. Si quieres más velocidad para ti, haz tu versión personal (abajo); no la compartas.

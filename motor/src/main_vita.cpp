@@ -414,6 +414,7 @@ int main(int, char**) {
         if (!dentro || vs::testFileExists(saveDir, "datos_ux0")) { dataDir = root + "/vsdata"; gameDir = root + "/game"; vs::logf("[arranque] datos del juego en %s%c", dataDir.c_str(), 10); }
     }
 
+    if (vs::testFileExists(saveDir, "oga_prueba")) audio::probarOga(root + "/pruebas/oga");   // diagnostico: decodificar efectos .oga en la consola
     static Game game;
     std::string err;
     {
