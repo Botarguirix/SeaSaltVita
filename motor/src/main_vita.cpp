@@ -58,7 +58,8 @@ static volatile unsigned gMezclaMaxUs = 0, gMezclaLentas = 0;
 static volatile unsigned gMezclaSumaUs = 0;
 
 static int mixThread(SceSize, void*) {
-    vs::pinThisThread(0x80000 /* nucleo 3, CapUnlocker */, 0x20000 /* nucleo 1 */);
+    // nucleo 1 (el de la entrega de audio): el 3 lo comparten el cargador de efectos y los descompresores, y al entrar en una sala
+    // le quitaban CPU a la mezcla (parones de hasta 0,8 s en la Vita)
     for (int w = 0;; w = (w + 1) % kBloques) {
         sceKernelWaitSema(gSonLibre, 1, nullptr);
         if (!gAudioRun) break;
@@ -466,7 +467,7 @@ int main(int, char**) {
     // la entrega con mas prioridad que la mezcla (numero menor): solo copia y debe llegar siempre
     gSonLibre = sceKernelCreateSema("vs_son_libre", 0, kBloques, kBloques + 1, nullptr);
     gSonListo = sceKernelCreateSema("vs_son_listo", 0, 0, kBloques + 1, nullptr);
-    SceUID mz = sceKernelCreateThread("vs_mezcla", mixThread, 0x10000100, 0x10000, 0, SCE_KERNEL_CPU_MASK_USER_1, nullptr);
+    SceUID mz = sceKernelCreateThread("vs_mezcla", mixThread, 0x10000100 - 8, 0x10000, 0, SCE_KERNEL_CPU_MASK_USER_1, nullptr);
     if (mz >= 0) sceKernelStartThread(mz, 0, nullptr);
     SceUID th = sceKernelCreateThread("vs_audio", audioThread, 0x10000100 - 16, 0x10000, 0, SCE_KERNEL_CPU_MASK_USER_1, nullptr);
     if (th < 0) th = sceKernelCreateThread("vs_audio", audioThread, 0x10000100, 0x10000, 0, SCE_KERNEL_CPU_MASK_USER_1, nullptr);

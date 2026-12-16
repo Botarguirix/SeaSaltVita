@@ -127,6 +127,7 @@ static bool gLoader = false;
 static void* loaderThread(void*) {
 #ifdef __vita__
     vs::pinThisThread(0x80000 /* nucleo 3, CapUnlocker */, 0x40000 /* nucleo 2 */);
+    sceKernelChangeThreadPriority(0, 0x10000100 + 30);   // menos prioridad que la mezcla: al entrar en una sala descomprime muchos efectos y no debe dejarla sin CPU
 #endif
     for (;;) {
         loadSema().wait();
