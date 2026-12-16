@@ -6,6 +6,10 @@ Port no oficial y sin ánimo de lucro de **Sea Salt** para PS Vita. Es un motor 
 
 > **Aquí no está el juego.** Este repositorio no incluye gráficos, música, sonidos, textos ni niveles de Sea Salt. Sin una copia original comprada, no sirve para jugar.
 
+## Descargas
+
+En [Releases](../../releases) está el **VPK público** (solo el motor, unos 3 MB), con su huella SHA-256 en las notas. **No hay datos del juego**: los generas tú con `tools/convertir.py` a partir de tu copia original (ver "Forma rápida"). Usa siempre el VPK de la **misma versión** que tus herramientas: desde la v0.4.1 el sonido va en `.oga` y el VPK de la v0.4.0 no lo lee.
+
 ## Hace falta tu copia original
 
 Compra el juego: [Sea Salt en Steam](https://store.steampowered.com/app/983350/). Es la versión con la que se ha hecho el port.
@@ -43,19 +47,17 @@ Si encuentras un fallo, cuenta qué estabas haciendo, en qué sala y qué viste.
 
 ## Estado
 
-En desarrollo. Arranca, muestra el título y el mapa, y se puede pelear. **Todavía no se ha jugado entero en la consola.**
+**Versión v0.4.2 (alfa).** En desarrollo. Arranca, se puede pelear y recorrer el juego, pero **todavía no se ha jugado la campaña entera en la consola**: la partida más larga llegó hasta el primer jefe y varias salas más sin cierres.
 
-Con 60 criaturas, de 150 salas medidas en la consola:
+Medido en una PS Vita a 444 MHz, con los plugins CapUnlocker y DMR (sin ellos no se ha probado), con la versión personal:
 
-| fps | Salas |
-|---|---|
-| 58 o más | 84 |
-| Entre 50 y 58 | 46 |
-| Entre 40 y 50 | 20 |
+- El motor va a **60 fps** casi todo el tiempo. En una gira por 145 salas con **60 criaturas a la vez** (un caso extremo), 82 salas salen a 58 fps o más, 43 entre 50 y 58, 19 entre 40 y 50 y 1 por debajo de 40.
+- Al entrar en algunas salas hay un tirón de 0,2 a 0,4 s.
+- **Sonido:** sin cortes en las pruebas de combate (3 en una prueba larga; antes 117). El audio pesa 37,5 MB en vez de 231 gracias a una compresión agresiva, que **no se ha comprobado a oído**: si notas el sonido apagado, abre un *issue*.
+- El **VPK público interpreta el juego y va más lento**: 16-30 fps con 40 criaturas peleando a la vez.
+- Faltan por medir los jefes.
 
-Medido a 444 MHz con los recortes activados, en una consola con los plugins CapUnlocker y DMR. Sin ellos no se ha probado. Faltan por medir los jefes.
-
-**Recortes:** las criaturas que te siguen deciden su camino en uno de cada dos o tres fotogramas, los enemigos lejanos y las llamas quietas se actualizan menos, hay menos restos en el suelo y se usa el modo económico del propio juego (sin niebla, con menos fuego, sangre y partículas). Para quitarlos, crea un archivo vacío llamado `sinrecortes` en `ux0:data/seasalt/save`.
+**Recortes (solo versión personal):** las criaturas que te siguen deciden su camino en uno de cada dos o tres fotogramas, los enemigos lejanos y las llamas quietas se actualizan menos, hay menos restos en el suelo y se usa el modo económico del propio juego (sin niebla, con menos fuego, sangre y partículas). Para quitarlos, crea un archivo vacío llamado `sinrecortes` en `ux0:data/seasalt/save`.
 
 Detalles y pendientes: [docs/ROADMAP.md](docs/ROADMAP.md).
 
@@ -106,12 +108,10 @@ Desde la carpeta del proyecto. Cambia `<juego>` por la carpeta donde tienes inst
    cmake --build build/pc
    ```
 
-2. Convierte los datos de tu copia:
+2. Convierte los datos de tu copia (la misma conversión de la forma rápida: datos, sonido comprimido y shaders). Si ya lo hiciste, no hace falta repetirlo:
 
    ```
-   build/pc/vsconv all "<juego>/data.win" "<juego>" work/out
-   build/pc/vsaudio "<juego>" work/out/vsdata/snd
-   python tools/shaders.py "<juego>/data.win" work/out/vsdata/shaders
+   python tools/convertir.py "<juego>"
    ```
 
 3. Traduce la lógica a código nativo. Sin este paso va mucho más lento:
@@ -141,5 +141,7 @@ La primera vez, algunos efectos tardan un poco en aparecer porque la consola los
 
 - **Sea Salt**, su nombre, su logotipo y todo su contenido son de sus dueños. Este proyecto no está afiliado a YCJY Games ni a Sony, ni cuenta con su respaldo.
 - `motor/third_party` contiene `stb_image` y `stb_truetype`, de Sean Barrett.
+- Las 15 fuentes de `motor/vita/fuentes` son libres (**SIL Open Font License 1.1**); sus avisos de copyright y el texto de la licencia están en `motor/vita/fuentes/licencias/`.
+- El arte de la LiveArea (`motor/vita/arte`) está hecho para este port y no son capturas del juego.
 
 Si representas a los dueños del juego y quieres cambiar o retirar algo, abre un *issue*.
